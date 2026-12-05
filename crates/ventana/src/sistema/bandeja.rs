@@ -1,5 +1,6 @@
 //! El icono junto al reloj: lo único de FlashFind que se ve mientras la
-//! barra está escondida. Clic: abre la barra. Clic derecho: Abrir, Ver todos,
+//! barra está escondida. Clic: abre la barra. Doble clic: la ventana
+//! completa. Clic derecho: Abrir, Ver todos,
 //! Iniciar con Windows (con palomita), Cambiar atajo y Salir.
 
 use std::sync::Arc;
@@ -69,7 +70,8 @@ impl Bandeja {
     }
 }
 
-/// Cada opción del menú manda su pedido; el clic izquierdo en el icono abre.
+/// Cada opción del menú manda su pedido. En el icono: un clic abre la barra
+/// y doble clic la ventana completa (la barra se esconde sola al perder el foco).
 fn escuchar_clics(opciones: Vec<(MenuId, Pedido)>, pedir: impl Fn(Pedido) + Send + Sync + 'static) {
     let pedir = Arc::new(pedir);
     let desde_menu = pedir.clone();
@@ -78,10 +80,13 @@ fn escuchar_clics(opciones: Vec<(MenuId, Pedido)>, pedir: impl Fn(Pedido) + Send
             desde_menu(*pedido);
         }
     })));
-    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
-        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-            pedir(Pedido::Abrir);
+    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| match e {
+        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
+            pedir(Pedido::Abrir)
         }
+        // Doble clic: la ventana completa (Victor, 2026-12-05).
+        TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => pedir(Pedido::VerTodos),
+        _ => {}
     }));
 }
 

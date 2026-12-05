@@ -5,6 +5,7 @@
 use flashfind_protocolo::Respuesta;
 use futures::channel::mpsc::UnboundedSender;
 
+use crate::busqueda::filtros::Filtros;
 use crate::combinacion::Combinacion;
 use crate::conexion::Novedad;
 use crate::sistema::iconos::{Clave, Pixeles};
@@ -21,9 +22,9 @@ pub enum Senal {
     CambiarAtajo,
     /// Desde esa ventanita: tomar este atajo (y soltar el anterior).
     GuardarAtajo(Combinacion),
-    /// Abrir la ventana completa (o traerla al frente) buscando ese texto;
-    /// `None` la abre con lo que ya tenía.
-    VerTodos(Option<String>),
+    /// Abrir la ventana completa (o traerla al frente) buscando ese texto
+    /// con esos filtros; `None` la abre con lo que ya tenía.
+    VerTodos(Option<(String, Filtros)>),
     Contestacion(Destino, u64, Result<Respuesta, String>),
     Conexion(Novedad),
     Icono(Clave, Option<Pixeles>),

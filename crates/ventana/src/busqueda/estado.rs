@@ -155,14 +155,16 @@ impl Busqueda {
         self.pedir()
     }
 
-    /// Al abrir la barra se busca siempre igual: «Aa» y «ab» vuelven a
-    /// apagarse. Si alguno estaba prendido, se repite la búsqueda sin ellos.
+    /// Al abrir la barra se busca siempre igual: «Aa», «ab» y los filtros
+    /// vuelven a apagarse. Si algo estaba puesto, se repite la búsqueda sin eso.
     pub fn apagar_opciones(&mut self) -> Option<Pedido> {
-        if !self.distinguir_mayusculas && !self.palabra_completa {
+        let sin_filtros = Filtros::default();
+        if !self.distinguir_mayusculas && !self.palabra_completa && self.filtros == sin_filtros {
             return None;
         }
         self.distinguir_mayusculas = false;
         self.palabra_completa = false;
+        self.filtros = sin_filtros;
         self.pedir()
     }
 
@@ -412,6 +414,9 @@ mod pruebas {
         b.alternar_mayusculas();
         let p = b.apagar_opciones().unwrap();
         assert!(!p.pregunta.palabra_completa && !p.pregunta.distinguir_mayusculas);
+        b.cambiar_filtros(Filtros { unidad: Some('D'), ..Default::default() });
+        let p = b.apagar_opciones().unwrap();
+        assert_eq!(p.pregunta.texto, "fl", "los filtros también se quitan");
     }
 
     #[test]

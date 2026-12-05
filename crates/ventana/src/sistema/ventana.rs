@@ -154,24 +154,18 @@ impl Nativa {
         })
     }
 
-    /// Lleva el borde a donde está el cursor ahora.
+    /// El rectángulo con el borde donde está el cursor ahora. Si es un borde
+    /// izquierdo, aquí ya se mueve la ventana; el tamaño lo pone quien llama
+    /// con GPUI (si se cambia por fuera, GPUI sigue dibujando con el tamaño
+    /// viejo: se corta al achicar y queda un hueco blanco al agrandar).
     #[cfg(windows)]
-    pub fn estirar(self, estiron: &Estiron) {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
-        let Some((x, y)) = cursor() else { return };
+    pub fn estirar(self, estiron: &Estiron) -> Option<Rect> {
+        let (x, y) = cursor()?;
         let r = estiron.nuevo_rect(x - estiron.cursor.0, y - estiron.cursor.1);
-        // SAFETY: ventana de este proceso; sin punteros.
-        unsafe {
-            SetWindowPos(
-                self.hwnd(),
-                std::ptr::null_mut(),
-                r.izq,
-                r.arriba,
-                r.der - r.izq,
-                r.abajo - r.arriba,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            )
-        };
+        if estiron.borde.mueve_izquierda() {
+            self.colocar(r.izq, r.arriba);
+        }
+        Some(r)
     }
 
     /// La pone en `x`, `y` (píxeles de pantalla) sin cambiar su tamaño. GPUI
@@ -195,7 +189,9 @@ impl Nativa {
     }
 
     #[cfg(not(windows))]
-    pub fn estirar(self, _: &Estiron) {}
+    pub fn estirar(self, _: &Estiron) -> Option<Rect> {
+        None
+    }
 
     #[cfg(not(windows))]
     pub fn visible(self) -> bool {

@@ -9,6 +9,7 @@ use crate::busqueda::buscador::Buscador;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::busqueda::trabajador::Trabajador;
 use crate::compartido::{Compartido, IndiceAlDia};
+use crate::filtrado::{ConFiltros, PanelDeFiltros};
 use crate::lugar::Lugar;
 use crate::operaciones::{Accion, ConOperaciones, Operaciones};
 use crate::senal::{Canal, Senal};
@@ -16,7 +17,7 @@ use crate::sistema::iconos::Clave;
 use crate::sistema::ventana::{Borde, Estiron, Nativa};
 use crate::vista::medidas;
 use crate::vista::tema::{self, Tema};
-use crate::vista::{dialogo, menu};
+use crate::vista::{dialogo, filtros, menu};
 
 pub struct Barra {
     pub(crate) entrada: Entity<InputState>,
@@ -27,6 +28,8 @@ pub struct Barra {
     pub(crate) problema: Option<String>,
     /// El menú de un resultado, los diálogos y el aviso del pie.
     pub(crate) operaciones: Operaciones,
+    /// El panel de «Filtros».
+    pub(crate) filtros: PanelDeFiltros,
     canal: Canal,
     /// Dónde está y de qué tamaño la dejó el usuario.
     lugar: Lugar,
@@ -58,6 +61,7 @@ impl Barra {
             tema: Tema::de(window.appearance()),
             problema: None,
             operaciones: Operaciones::default(),
+            filtros: PanelDeFiltros::default(),
             canal,
             lugar,
             guardado: lugar,
@@ -125,6 +129,11 @@ impl Barra {
             return;
         }
         let golpe = &evento.keystroke;
+        if self.filtros.abierto && golpe.key == "escape" {
+            self.cerrar_filtros(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         let pagina = self.buscador.busqueda.filas() as isize;
         match golpe.key.as_str() {
             "up" => self.buscador.mover(-1),
@@ -152,11 +161,19 @@ impl Barra {
         cx.notify();
     }
 
-    /// «Ver todos»: la ventana completa sigue con lo que se escribió aquí.
+    /// «Ver todos»: la ventana completa sigue con lo que se escribió aquí y
+    /// con los mismos filtros.
     pub(crate) fn ver_todos(&mut self, window: &Window, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().to_string();
+        let filtros = self.buscador.busqueda.filtros.clone();
         self.esconder(window);
-        self.canal.mandar(Senal::VerTodos(Some(texto)));
+        self.canal.mandar(Senal::VerTodos(Some((texto, filtros))));
+    }
+
+    /// La × de arriba: igual que Esc.
+    pub(crate) fn cerrar(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.esconder(window);
+        cx.notify();
     }
 
     pub(crate) fn icono(&self, clave: Clave, cx: &mut Context<Self>) -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
@@ -173,10 +190,12 @@ impl Barra {
         self.estiron.is_some()
     }
 
-    pub(crate) fn estirar(&self) {
-        if let (Some(nativa), Some(estiron)) = (self.nativa, &self.estiron) {
-            nativa.estirar(estiron);
-        }
+    /// El tamaño nuevo se le pide a GPUI, que acomoda todo al momento.
+    pub(crate) fn estirar(&self, window: &mut Window) {
+        let (Some(nativa), Some(estiron)) = (self.nativa, &self.estiron) else { return };
+        let Some(r) = nativa.estirar(estiron) else { return };
+        let escala = window.scale_factor();
+        window.resize(size(px((r.der - r.izq) as f32 / escala), px((r.abajo - r.arriba) as f32 / escala)));
     }
 
     /// Se soltó el borde: queda el nuevo ancho (y el alto máximo, si fue un
@@ -205,6 +224,7 @@ impl Barra {
     fn mostrar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.compartido.update(cx, |c, _| c.reconectar_si_hace_falta());
         self.buscador.apagar_opciones();
+        self.probar_filtros_y_ancho();
         self.ajustar_alto(window);
         if let Some(nativa) = self.nativa {
             let escala = window.scale_factor();
@@ -219,6 +239,7 @@ impl Barra {
 
     fn esconder(&mut self, window: &Window) {
         self.problema = None;
+        self.filtros.abierto = false;
         self.operaciones.cancelar();
         self.recordar_lugar(window);
         if let Some(nativa) = self.nativa {
@@ -226,12 +247,24 @@ impl Barra {
         }
     }
 
-    /// Anota dónde quedó (se pudo arrastrar) y lo guarda solo si cambió.
+    /// Solo en desarrollo (ver `prueba`): filtros puestos y otro ancho.
+    fn probar_filtros_y_ancho(&mut self) {
+        if crate::prueba::filtros() {
+            self.filtros = PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes() };
+            self.buscador.filtrar(crate::prueba::poner_filtros);
+        }
+        if let Some(ancho) = crate::prueba::ancho() {
+            self.lugar.ancho = ancho.max(medidas::ANCHO_MINIMO);
+        }
+    }
+
+    /// Anota dónde quedó (se pudo arrastrar) y lo guarda solo si cambió. En
+    /// prueba no se guarda: el lugar es el del usuario, no el de la prueba.
     fn recordar_lugar(&mut self, window: &Window) {
         let origen = window.bounds().origin;
         self.lugar.x = f32::from(origen.x);
         self.lugar.y = f32::from(origen.y);
-        if self.lugar != self.guardado {
+        if self.lugar != self.guardado && !crate::prueba::sin_foco() {
             self.lugar.guardar();
             self.guardado = self.lugar;
         }
@@ -249,15 +282,61 @@ impl Barra {
             Resultado::Filas { filas, .. } if !filas.is_empty() => (filas.len().min(busqueda.filas() as usize), false),
             _ => (0, true),
         };
-        let mut alto = medidas::alto(filas, mensaje || self.problema.is_some()).min(self.lugar.alto_maximo);
-        // El menú y los diálogos se dibujan dentro de la barra: mientras estén
-        // abiertos, la barra crece lo que haga falta para que se vean enteros.
-        if self.operaciones.dialogo.is_some() {
+        let etiquetas = self.alto_de_etiquetas();
+        let mut alto =
+            (medidas::alto(filas, mensaje || self.problema.is_some()) + etiquetas).min(self.lugar.alto_maximo);
+        // El menú, los diálogos y el panel de filtros se dibujan dentro de la
+        // barra: mientras estén abiertos, crece lo que haga falta para que se
+        // vean enteros.
+        if self.filtros.abierto {
+            alto = alto.max(self.arriba_del_panel() + filtros::ALTO_PANEL + 8.);
+        } else if self.operaciones.dialogo.is_some() {
             alto = alto.max(medidas::ALTO_CABEZA + dialogo::ALTO_DIALOGO);
         } else if let Some(abierto) = &self.operaciones.menu {
             alto = alto.max(f32::from(abierto.donde.y) + menu::ALTO_MENU + 12.);
         }
         window.resize(size(px(self.lugar.ancho), px(alto)));
+    }
+
+    fn alto_de_etiquetas(&self) -> f32 {
+        if self.buscador.busqueda.filtros.cuantos() > 0 { filtros::ALTO_ETIQUETAS } else { 0. }
+    }
+
+    /// El panel de filtros se abre justo debajo del buscador y las etiquetas.
+    fn arriba_del_panel(&self) -> f32 {
+        medidas::ALTO_CABEZA + self.alto_de_etiquetas() + 4.
+    }
+}
+
+impl ConFiltros for Barra {
+    fn tema(&self) -> Tema {
+        self.tema
+    }
+
+    fn buscador(&self) -> &Buscador {
+        &self.buscador
+    }
+
+    fn buscador_mut(&mut self) -> &mut Buscador {
+        &mut self.buscador
+    }
+
+    fn panel(&self) -> &PanelDeFiltros {
+        &self.filtros
+    }
+
+    fn panel_mut(&mut self) -> &mut PanelDeFiltros {
+        &mut self.filtros
+    }
+
+    fn donde_panel(&self, window: &Window) -> Point<Pixels> {
+        let ancho = f32::from(window.viewport_size().width);
+        point(px((ancho - filtros::ANCHO_PANEL - 8.).max(8.)), px(self.arriba_del_panel()))
+    }
+
+    fn tras_filtros(&mut self, window: &mut Window, _: &mut Context<Self>) {
+        self.problema = None;
+        self.ajustar_alto(window);
     }
 }
 

@@ -15,6 +15,7 @@ mod compartido;
 mod completa;
 mod conexion;
 mod escritorio;
+mod filtrado;
 mod formato;
 mod lugar;
 mod operaciones;
@@ -115,7 +116,11 @@ fn arrancar(
     let lugar = lugar_inicial(cx);
     // Solo en desarrollo: con un texto de prueba la barra arranca a la vista.
     if let Some(texto) = prueba::texto() {
-        canal.mandar(if prueba::completa() { Senal::VerTodos(Some(texto)) } else { Senal::Mostrar });
+        canal.mandar(if prueba::completa() {
+            Senal::VerTodos(Some((texto, prueba::filtros_de_prueba())))
+        } else {
+            Senal::Mostrar
+        });
         if prueba::atajo().is_some() {
             canal.mandar(Senal::CambiarAtajo);
         }

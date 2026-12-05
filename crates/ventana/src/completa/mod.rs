@@ -4,7 +4,6 @@
 //! dibuja está en `dibujo`.
 
 mod dibujo;
-mod filtros;
 
 use std::sync::Arc;
 
@@ -20,6 +19,7 @@ use crate::busqueda::estado::ruta_de;
 use crate::busqueda::filtros::Filtros;
 use crate::busqueda::trabajador::Trabajador;
 use crate::compartido::{Compartido, IndiceAlDia};
+use crate::filtrado::{ConFiltros, PanelDeFiltros};
 use crate::operaciones::{Accion, ConOperaciones, Operaciones};
 use crate::sistema::iconos::Clave;
 use crate::sistema::ventana::Nativa;
@@ -28,8 +28,6 @@ use crate::vista::tema::{self, Tema};
 
 /// Lo que ocupan el buscador y el pie: el resto es para la tabla.
 const ALTO_FUERA_DE_LA_LISTA: f32 = 64. + ALTO_ENCABEZADO + 36. + 16.;
-/// La fila de etiquetas de los filtros, cuando hay alguno puesto.
-const ALTO_ETIQUETAS: f32 = 26. + 12.;
 
 pub struct Completa {
     pub(crate) entrada: Entity<InputState>,
@@ -40,9 +38,8 @@ pub struct Completa {
     pub(crate) problema: Option<String>,
     /// El menú de un resultado, los diálogos y el aviso del pie.
     pub(crate) operaciones: Operaciones,
-    /// Si el panel de «Filtros» está abierto, y las unidades que ofrece.
-    pub(crate) filtros_abierto: bool,
-    pub(crate) unidades: Vec<char>,
+    /// El panel de «Filtros».
+    pub(crate) filtros: PanelDeFiltros,
     nativa: Option<Nativa>,
     _avisos: Vec<Subscription>,
 }
@@ -88,28 +85,24 @@ impl Completa {
             tema: tema::seguir(window, cx),
             problema: None,
             operaciones: Operaciones::default(),
-            filtros_abierto: false,
-            unidades: Vec::new(),
+            filtros: PanelDeFiltros::default(),
             nativa: Nativa::de(window),
             _avisos: avisos,
         };
         if crate::prueba::filtros() {
-            completa.unidades = crate::sistema::unidades::presentes();
-            completa.filtros_abierto = true;
-            completa.buscador.filtrar(|f| {
-                f.unidad = Some('C');
-                f.clase = Some(crate::busqueda::filtros::Clase::Documentos);
-            });
+            completa.filtros = PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes() };
         }
         completa
     }
 
-    /// La trae al frente y, si llega un texto, lo busca (lo que se escribió en la barra).
-    pub fn buscar(&mut self, texto: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    /// La trae al frente y, si llega algo, lo busca: lo que se escribió y
+    /// los filtros que se pusieron en la barra.
+    pub fn buscar(&mut self, pedido: Option<(String, Filtros)>, window: &mut Window, cx: &mut Context<Self>) {
         self.compartido.update(cx, |c, _| c.reconectar_si_hace_falta());
-        if let Some(texto) = texto {
+        if let Some((texto, filtros)) = pedido {
             self.entrada.update(cx, |entrada, cx| entrada.set_value(texto, window, cx));
             self.al_escribir(window, cx);
+            self.buscador.filtrar(|f| *f = filtros);
         }
         if let Some(nativa) = self.nativa {
             nativa.mostrar_al_frente();
@@ -132,8 +125,8 @@ impl Completa {
             return;
         }
         let golpe = &evento.keystroke;
-        if self.filtros_abierto && golpe.key == "escape" {
-            self.cerrar_filtros(cx);
+        if self.filtros.abierto && golpe.key == "escape" {
+            self.cerrar_filtros(window, cx);
             cx.stop_propagation();
             return;
         }
@@ -169,24 +162,6 @@ impl Completa {
         cx.notify();
     }
 
-    /// Abre el panel; las unidades se leen ahora (por si se puso una USB).
-    pub(crate) fn abrir_filtros(&mut self, cx: &mut Context<Self>) {
-        self.unidades = crate::sistema::unidades::presentes();
-        self.filtros_abierto = true;
-        cx.notify();
-    }
-
-    pub(crate) fn cerrar_filtros(&mut self, cx: &mut Context<Self>) {
-        self.filtros_abierto = false;
-        cx.notify();
-    }
-
-    pub(crate) fn filtrar(&mut self, cambio: impl FnOnce(&mut Filtros), cx: &mut Context<Self>) {
-        self.problema = None;
-        self.buscador.filtrar(cambio);
-        cx.notify();
-    }
-
     pub(crate) fn icono(&self, clave: Clave, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         self.compartido.update(cx, |c, _| c.icono(clave))
     }
@@ -201,9 +176,42 @@ impl Completa {
 
     /// Cuántas filas caben en la tabla con el alto actual (AvPág y RePág).
     fn filas_a_la_vista(&self, window: &Window) -> u32 {
-        let etiquetas = if self.buscador.busqueda.filtros.cuantos() > 0 { ALTO_ETIQUETAS } else { 0. };
+        let etiquetas =
+            if self.buscador.busqueda.filtros.cuantos() > 0 { crate::vista::filtros::ALTO_ETIQUETAS } else { 0. };
         let alto = f32::from(window.viewport_size().height) - ALTO_FUERA_DE_LA_LISTA - etiquetas;
         (alto / ALTO_FILA_TABLA).floor().max(1.) as u32
+    }
+}
+
+impl ConFiltros for Completa {
+    fn tema(&self) -> Tema {
+        self.tema
+    }
+
+    fn buscador(&self) -> &Buscador {
+        &self.buscador
+    }
+
+    fn buscador_mut(&mut self) -> &mut Buscador {
+        &mut self.buscador
+    }
+
+    fn panel(&self) -> &PanelDeFiltros {
+        &self.filtros
+    }
+
+    fn panel_mut(&mut self) -> &mut PanelDeFiltros {
+        &mut self.filtros
+    }
+
+    /// Debajo del buscador, a la derecha (margen de 16 + campo de 40 + 6).
+    fn donde_panel(&self, window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let ancho = f32::from(window.viewport_size().width);
+        gpui_kit::point(px(ancho - crate::vista::filtros::ANCHO_PANEL - 16.), px(62.))
+    }
+
+    fn tras_filtros(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.problema = None;
     }
 }
 

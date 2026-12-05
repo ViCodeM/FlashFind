@@ -19,10 +19,34 @@ pub fn completa() -> bool {
     sin_foco() && std::env::var_os("FLASHFIND_PRUEBA_COMPLETA").is_some()
 }
 
-/// `FLASHFIND_PRUEBA_FILTROS`: la ventana completa abre con el panel de
-/// filtros abierto y dos filtros puestos, para verlo en la captura.
+/// `FLASHFIND_PRUEBA_FILTROS`: la barra o la ventana completa abre con el
+/// panel de filtros abierto y dos filtros puestos, para verlo en la captura.
 pub fn filtros() -> bool {
-    completa() && std::env::var_os("FLASHFIND_PRUEBA_FILTROS").is_some()
+    sin_foco() && std::env::var_os("FLASHFIND_PRUEBA_FILTROS").is_some()
+}
+
+/// Los filtros de la captura: Unidad C: y Documentos.
+pub fn poner_filtros(f: &mut crate::busqueda::filtros::Filtros) {
+    f.unidad = Some('C');
+    f.clase = Some(crate::busqueda::filtros::Clase::Documentos);
+}
+
+/// Lo que manda la prueba de la ventana completa, como si viniera de la barra.
+pub fn filtros_de_prueba() -> crate::busqueda::filtros::Filtros {
+    let mut f = crate::busqueda::filtros::Filtros::default();
+    if filtros() {
+        poner_filtros(&mut f);
+    }
+    f
+}
+
+/// `FLASHFIND_PRUEBA_ANCHO=520`: la barra abre con ese ancho (para ver
+/// cómo se acomoda angosta sin tener que estirarla con el ratón).
+pub fn ancho() -> Option<f32> {
+    if !sin_foco() {
+        return None;
+    }
+    std::env::var("FLASHFIND_PRUEBA_ANCHO").ok()?.parse().ok()
 }
 
 /// `FLASHFIND_PRUEBA_ATAJO=Ctrl+Alt+F`: abre «Cambiar atajo» con esa

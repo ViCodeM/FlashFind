@@ -39,9 +39,9 @@ fn seguir_al_cursor(cx: &mut Context<Barra>) -> impl IntoElement {
         |_, _, _| {},
         move |_, _, window, _| {
             let al_mover = barra.clone();
-            window.on_mouse_event(move |_: &MouseMoveEvent, fase, _, cx| {
+            window.on_mouse_event(move |_: &MouseMoveEvent, fase, window, cx| {
                 if fase == DispatchPhase::Bubble {
-                    al_mover.read(cx).estirar();
+                    al_mover.read(cx).estirar(window);
                 }
             });
             let al_soltar = barra.clone();

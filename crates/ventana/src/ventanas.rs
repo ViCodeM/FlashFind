@@ -5,6 +5,7 @@
 use gpui_kit::{AnyWindowHandle, AppContext, AsyncApp, Entity, WeakEntity};
 
 use crate::barra::Barra;
+use crate::busqueda::filtros::Filtros;
 use crate::busqueda::trabajador::{self, Trabajador};
 use crate::cambio_de_atajo::{self, CambioDeAtajo};
 use crate::combinacion::Combinacion;
@@ -55,7 +56,7 @@ impl Ventanas {
     }
 
     /// Trae al frente la ventana completa (o la abre si no existe o se cerró).
-    fn ver_todos(&mut self, texto: Option<String>, cx: &mut AsyncApp) {
+    fn ver_todos(&mut self, texto: Option<(String, Filtros)>, cx: &mut AsyncApp) {
         if let Some((ventana, completa)) = &self.completa
             && let Some(completa) = completa.upgrade()
         {
@@ -100,7 +101,7 @@ impl Ventanas {
 
     fn abrir_completa(
         &self,
-        texto: Option<String>,
+        texto: Option<(String, Filtros)>,
         cx: &mut AsyncApp,
     ) -> Option<(AnyWindowHandle, WeakEntity<Completa>)> {
         let canal = self.canal.clone();

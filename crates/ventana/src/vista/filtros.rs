@@ -1,27 +1,30 @@
 //! El botón «Filtros», su panel y las etiquetas con × debajo del buscador.
-//! Cada opción es una pastilla: prendida se ve con el acento, y un segundo
-//! clic la apaga. Todo cambia la búsqueda al momento.
+//! Igual en la barra y en la ventana completa. Cada opción es una pastilla:
+//! prendida se ve con el acento, y un segundo clic la apaga. Todo cambia la
+//! búsqueda al momento.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, Div, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
+    StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px,
 };
 
-use super::Completa;
+use super::tema::Tema;
 use crate::busqueda::filtros::{CLASES, FECHAS, Filtros, TAMANOS, TIPOS};
-use crate::vista::tema::Tema;
+use crate::filtrado::ConFiltros;
 
-const ANCHO_PANEL: f32 = 380.;
-/// Debajo del buscador (margen de 16 + campo de 40 + 6).
-const ARRIBA_DEL_PANEL: f32 = 62.;
+pub const ANCHO_PANEL: f32 = 380.;
+/// Lo que mide abierto (cinco grupos, Clase en dos renglones, y el pie).
+pub const ALTO_PANEL: f32 = 450.;
+/// La fila de etiquetas con su margen.
+pub const ALTO_ETIQUETAS: f32 = 26. + 16.;
 
 /// «Filtros» o «Filtros (2)»: con filtros puestos se ve con el acento.
-pub fn boton(completa: &Completa, cx: &mut Context<Completa>) -> Stateful<Div> {
-    let tema = completa.tema;
-    let cuantos = completa.buscador.busqueda.filtros.cuantos();
+pub fn boton<V: ConFiltros>(v: &V, cx: &mut Context<V>) -> Stateful<Div> {
+    let tema = v.tema();
+    let cuantos = v.filtros().cuantos();
     let texto = if cuantos == 0 { "Filtros".to_string() } else { format!("Filtros ({cuantos})") };
     div()
         .id("filtros")
@@ -35,7 +38,7 @@ pub fn boton(completa: &Completa, cx: &mut Context<Completa>) -> Stateful<Div> {
         .text_size(px(13.))
         .cursor_pointer()
         .map(|b| {
-            if cuantos > 0 || completa.filtros_abierto {
+            if cuantos > 0 || v.panel().abierto {
                 b.border_color(tema.acento).bg(tema.acento_fondo).text_color(tema.acento)
             } else {
                 b.border_color(tema.borde).text_color(tema.tenue).hover(|b| b.bg(tema.seleccion))
@@ -43,13 +46,13 @@ pub fn boton(completa: &Completa, cx: &mut Context<Completa>) -> Stateful<Div> {
         })
         .child(Icon::new(Lucide::ListFilter).size(px(14.)))
         .child(texto)
-        .on_click(cx.listener(|c, _, _, cx| c.abrir_filtros(cx)))
+        .on_click(cx.listener(|c, _, window, cx| c.abrir_filtros(window, cx)))
 }
 
 /// Las etiquetas de los filtros puestos, cada una con su ×.
-pub fn etiquetas(completa: &Completa, cx: &mut Context<Completa>) -> Option<Div> {
-    let tema = completa.tema;
-    let etiquetas = completa.buscador.busqueda.filtros.etiquetas();
+pub fn etiquetas<V: ConFiltros>(v: &V, cx: &mut Context<V>) -> Option<Div> {
+    let tema = v.tema();
+    let etiquetas = v.filtros().etiquetas();
     if etiquetas.is_empty() {
         return None;
     }
@@ -80,7 +83,7 @@ pub fn etiquetas(completa: &Completa, cx: &mut Context<Completa>) -> Option<Div>
                     .cursor_pointer()
                     .hover(|x| x.bg(tema.seleccion).text_color(tema.texto))
                     .child(Icon::new(Lucide::X).size(px(12.)))
-                    .on_click(cx.listener(move |c, _, _, cx| c.filtrar(|f| f.quitar(grupo), cx))),
+                    .on_click(cx.listener(move |c, _, window, cx| c.filtrar(|f| f.quitar(grupo), window, cx))),
             )
     });
     Some(
@@ -95,7 +98,7 @@ pub fn etiquetas(completa: &Completa, cx: &mut Context<Completa>) -> Option<Div>
     )
 }
 
-fn quitar_todos(tema: Tema, cx: &mut Context<Completa>) -> impl IntoElement {
+fn quitar_todos<V: ConFiltros>(tema: Tema, cx: &mut Context<V>) -> impl IntoElement {
     div()
         .id("quitar-filtros")
         .px(px(6.))
@@ -108,15 +111,15 @@ fn quitar_todos(tema: Tema, cx: &mut Context<Completa>) -> impl IntoElement {
         .cursor_pointer()
         .hover(|b| b.bg(tema.seleccion))
         .child("Quitar filtros")
-        .on_click(cx.listener(|c, _, _, cx| c.filtrar(|f| *f = Filtros::default(), cx)))
+        .on_click(cx.listener(|c, _, window, cx| c.filtrar(|f| *f = Filtros::default(), window, cx)))
 }
 
-/// El panel abierto: un grupo por renglón, encima de la tabla.
-pub fn panel(completa: &Completa, window: &Window, cx: &mut Context<Completa>) -> impl IntoElement {
-    let tema = completa.tema;
-    let f = &completa.buscador.busqueda.filtros;
+/// El panel abierto: un grupo por renglón, encima de la lista.
+pub fn panel<V: ConFiltros>(v: &V, window: &Window, cx: &mut Context<V>) -> impl IntoElement {
+    let tema = v.tema();
+    let f = v.filtros().clone();
     let unidades: Vec<(char, SharedString)> =
-        completa.unidades.iter().map(|u| (*u, SharedString::from(format!("{u}:")))).collect();
+        v.panel().unidades.iter().map(|u| (*u, SharedString::from(format!("{u}:")))).collect();
     let grupos = [
         grupo("Unidad", "u", &unidades, f.unidad, |f, v| f.unidad = v, tema, cx),
         grupo("Tipo", "t", &con_nombres(&TIPOS), f.tipo, |f, v| f.tipo = v, tema, cx),
@@ -124,8 +127,7 @@ pub fn panel(completa: &Completa, window: &Window, cx: &mut Context<Completa>) -
         grupo("Modificado", "m", &con_nombres(&FECHAS), f.fecha, |f, v| f.fecha = v, tema, cx),
         grupo("Tamaño", "s", &con_nombres(&TAMANOS), f.tamano, |f, v| f.tamano = v, tema, cx),
     ];
-    let ancho = f32::from(window.viewport_size().width);
-    let donde = point(px(ancho - ANCHO_PANEL - 16.), px(ARRIBA_DEL_PANEL));
+    let donde = v.donde_panel(window);
     deferred(
         anchored().position(donde).snap_to_window_with_margin(px(8.)).child(
             div()
@@ -140,7 +142,7 @@ pub fn panel(completa: &Completa, window: &Window, cx: &mut Context<Completa>) -
                 .border_color(tema.borde)
                 .bg(tema.fondo)
                 .text_color(tema.texto)
-                .on_mouse_down_out(cx.listener(|c, _, _, cx| c.cerrar_filtros(cx)))
+                .on_mouse_down_out(cx.listener(|c, _, window, cx| c.cerrar_filtros(window, cx)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .children(grupos)
                 .child(div().h(px(1.)).bg(tema.borde))
@@ -156,14 +158,14 @@ fn con_nombres<T: Copy>(lista: &[(T, &'static str)]) -> Vec<(T, SharedString)> {
 
 /// Un grupo: su título y sus pastillas. Clic en la prendida la apaga.
 #[allow(clippy::too_many_arguments)]
-fn grupo<T: Copy + PartialEq + 'static>(
+fn grupo<V: ConFiltros, T: Copy + PartialEq + 'static>(
     titulo: &'static str,
     clave: &'static str,
     opciones: &[(T, SharedString)],
     actual: Option<T>,
     poner: fn(&mut Filtros, Option<T>),
     tema: Tema,
-    cx: &mut Context<Completa>,
+    cx: &mut Context<V>,
 ) -> AnyElement {
     let pastillas = opciones.iter().enumerate().map(|(i, (valor, nombre))| {
         let prendida = actual == Some(*valor);
@@ -186,7 +188,7 @@ fn grupo<T: Copy + PartialEq + 'static>(
                 }
             })
             .child(nombre.clone())
-            .on_click(cx.listener(move |c, _, _, cx| c.filtrar(move |f| poner(f, nuevo), cx)))
+            .on_click(cx.listener(move |c, _, window, cx| c.filtrar(move |f| poner(f, nuevo), window, cx)))
     });
     div()
         .flex()
@@ -197,7 +199,7 @@ fn grupo<T: Copy + PartialEq + 'static>(
         .into_any_element()
 }
 
-fn pie_del_panel(tema: Tema, cx: &mut Context<Completa>) -> impl IntoElement {
+fn pie_del_panel<V: ConFiltros>(tema: Tema, cx: &mut Context<V>) -> impl IntoElement {
     div().flex().justify_between().items_center().child(quitar_todos(tema, cx)).child(
         div()
             .id("listo-filtros")
@@ -211,6 +213,6 @@ fn pie_del_panel(tema: Tema, cx: &mut Context<Completa>) -> impl IntoElement {
             .text_size(px(13.))
             .cursor_pointer()
             .child("Listo")
-            .on_click(cx.listener(|c, _, _, cx| c.cerrar_filtros(cx))),
+            .on_click(cx.listener(|c, _, window, cx| c.cerrar_filtros(window, cx))),
     )
 }

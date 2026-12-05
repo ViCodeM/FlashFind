@@ -15,7 +15,9 @@ use super::tema::Tema;
 use crate::barra::Barra;
 use crate::busqueda::estado::Resultado;
 
-pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> Div {
+/// `ancho` es el de la barra: si es angosta, se muestran menos teclas para
+/// que nada quede cortado.
+pub fn dibujar(barra: &Barra, ancho: f32, cx: &mut Context<Barra>) -> Div {
     let tema = barra.tema;
     let busqueda = &barra.buscador.busqueda;
     let hay_filas = matches!(busqueda.resultado(), Resultado::Filas { filas, .. } if !filas.is_empty());
@@ -37,10 +39,20 @@ pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> Div {
         // El hueco del pie sirve para arrastrar la barra a otro lado.
         .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
         .when(hay_filas, |pie| pie.child(ver_todos(tema, cx)))
-        .children(TECLAS.iter().map(|(tecla, que)| tecla_y_texto(tecla, que, &tema)))
+        .children(TECLAS[..teclas_que_caben(ancho)].iter().map(|(tecla, que)| tecla_y_texto(tecla, que, &tema)))
 }
 
 const TECLAS: [(&str, &str); 3] = [("↑↓", "moverse"), ("Enter", "abrir"), ("Esc", "cerrar")];
+
+/// Cuántas teclas caben junto al estado, la cuenta y «Ver todos».
+fn teclas_que_caben(ancho: f32) -> usize {
+    match ancho {
+        a if a >= 760. => 3,
+        a if a >= 680. => 2,
+        a if a >= 600. => 1,
+        _ => 0,
+    }
+}
 
 /// Abre la ventana completa con lo mismo que se buscó aquí.
 fn ver_todos(tema: Tema, cx: &mut Context<Barra>) -> impl IntoElement {

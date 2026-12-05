@@ -10,10 +10,11 @@ use gpui_kit::{
     Styled, Window, div, px, uniform_list,
 };
 
-use super::{Completa, filtros};
+use super::Completa;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::sistema::iconos::Clave;
 use crate::vista::fila::Datos;
+use crate::vista::filtros;
 use crate::vista::medidas::ALTO_FILA_TABLA;
 use crate::vista::tabla::{self, COLUMNAS};
 use crate::vista::tema::Tema;
@@ -39,7 +40,7 @@ impl Render for Completa {
             .children(filtros::etiquetas(self, cx))
             .child(self.tabla(cx))
             .child(self.pie(cx))
-            .when(self.filtros_abierto, |raiz| raiz.child(filtros::panel(self, window, cx)))
+            .when(self.filtros.abierto, |raiz| raiz.child(filtros::panel(self, window, cx)))
             .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
             .children(self.operaciones.dialogo.as_ref().map(|d| dialogo::dibujar(d, tema, cx)))
     }

@@ -4,6 +4,7 @@ mod bordes;
 pub mod dialogo;
 mod dibujo;
 pub mod fila;
+pub mod filtros;
 pub mod medidas;
 pub mod menu;
 pub mod partes;

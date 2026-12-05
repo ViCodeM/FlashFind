@@ -1,4 +1,5 @@
-//! Cómo se ve la barra: buscador arriba, resultados (o un aviso) y el pie.
+//! Cómo se ve la barra: buscador arriba (con «Aa», «ab», «Filtros» y la ×
+//! para cerrar), las etiquetas de los filtros, resultados (o un aviso) y el pie.
 
 use chrono::Local;
 use gpui_kit::component::input::Input;
@@ -11,14 +12,15 @@ use gpui_kit::{
 
 use super::medidas::{ALTO_CABEZA, ALTO_FILA};
 use super::tema::Tema;
-use super::{bordes, dialogo, fila, menu, partes, pie};
+use super::{bordes, dialogo, fila, filtros, menu, partes, pie};
 use crate::barra::Barra;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::sistema::iconos::Clave;
 
 impl Render for Barra {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tema = self.tema;
+        let ancho = f32::from(window.viewport_size().width);
         div()
             .id("barra")
             .relative()
@@ -32,12 +34,33 @@ impl Render for Barra {
             .font_family("Segoe UI")
             .capture_key_down(cx.listener(Self::tecla))
             .child(self.cabeza(cx))
+            .children(
+                filtros::etiquetas(self, cx)
+                    .map(|fila| fila.px(px(12.)).py(px(8.)).border_b_1().border_color(tema.separador)),
+            )
             .child(self.cuerpo(cx))
-            .child(pie::dibujar(self, cx))
+            .child(pie::dibujar(self, ancho, cx))
             .child(bordes::dibujar(self, cx))
+            .when(self.filtros.abierto, |raiz| raiz.child(filtros::panel(self, window, cx)))
             .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
             .children(self.operaciones.dialogo.as_ref().map(|d| dialogo::dibujar(d, tema, cx)))
     }
+}
+
+/// La × para cerrar la barra (lo mismo que Esc).
+fn cerrar(tema: Tema) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id("cerrar")
+        .flex_none()
+        .size(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .text_color(tema.tenue)
+        .cursor_pointer()
+        .hover(|b| b.bg(tema.seleccion).text_color(tema.texto))
+        .child(Icon::new(gpui_kit::assets::IconName::X).size(px(16.)))
 }
 
 impl Barra {
@@ -81,6 +104,9 @@ impl Barra {
                     .underline()
                     .on_click(cx.listener(|barra, _, _, cx| barra.alternar(false, cx))),
             )
+            .child(filtros::boton(self, cx).flex_none())
+            .child(div().w(px(1.)).h(px(22.)).bg(self.tema.separador))
+            .child(cerrar(self.tema).on_click(cx.listener(|barra, _, window, cx| barra.cerrar(window, cx))))
     }
 
     fn cuerpo(&mut self, cx: &mut Context<Self>) -> AnyElement {
