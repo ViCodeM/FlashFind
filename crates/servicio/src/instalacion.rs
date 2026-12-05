@@ -57,14 +57,57 @@ pub fn desinstalar() -> Resultado {
     servicio.delete().map_err(|e| format!("No se pudo quitar el servicio: {e}"))?;
     drop(servicio);
     let mut quitado = vec![format!("Servicio {NOMBRE} quitado")];
-    for carpeta in [carpeta_del_programa(), datos_del_servicio()].into_iter().flatten() {
-        match std::fs::remove_dir_all(&carpeta) {
-            Ok(()) => quitado.push(format!("borrado {}", carpeta.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => quitado.push(format!("no se pudo borrar {} ({e})", carpeta.display())),
-        }
-    }
+    quitado.extend([carpeta_del_programa(), datos_del_servicio()].into_iter().flatten().filter_map(|c| borrar(&c)));
     Ok(quitado.join("; "))
+}
+
+/// Borra la carpeta y dice qué pasó (`None` si no existía). Si este mismo
+/// programa está dentro, no puede borrarse mientras corre: se deja para el
+/// próximo reinicio.
+fn borrar(carpeta: &Path) -> Option<String> {
+    let actual = std::env::current_exe().ok();
+    if let Some(actual) = actual.filter(|a| mismo_archivo(a.parent().unwrap_or(a), carpeta)) {
+        let resultado = std::fs::read_dir(carpeta)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|ruta| !mismo_archivo(ruta, &actual))
+            .try_for_each(|ruta| std::fs::remove_file(&ruta))
+            .and_then(|()| apartar_para_borrar(&actual))
+            .and_then(|()| borrar_al_reiniciar(carpeta));
+        return Some(match resultado {
+            Ok(()) => format!("{} se borra al reiniciar Windows (este programa corre desde ahí)", carpeta.display()),
+            Err(e) => format!("no se pudo borrar {} ({e})", carpeta.display()),
+        });
+    }
+    match std::fs::remove_dir_all(carpeta) {
+        Ok(()) => Some(format!("borrado {}", carpeta.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(format!("no se pudo borrar {} ({e})", carpeta.display())),
+    }
+}
+
+/// Un programa que corre se puede renombrar aunque no borrar: se aparta con
+/// otro nombre y se borra al reiniciar. Así, si se vuelve a instalar antes,
+/// el programa nuevo (con su nombre de siempre) no se pierde.
+fn apartar_para_borrar(programa: &Path) -> std::io::Result<()> {
+    let apartado = programa.with_extension(format!("borrar-{}.exe", std::process::id()));
+    std::fs::rename(programa, &apartado)?;
+    borrar_al_reiniciar(&apartado)
+}
+
+/// Le pide a Windows borrarlo al arrancar la próxima vez (una carpeta, solo si ya está vacía).
+fn borrar_al_reiniciar(ruta: &Path) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
+    let ancho: Vec<u16> = ruta.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
+    // SAFETY: la ruta termina en cero y vive durante la llamada; sin destino
+    // (nulo) significa «borrar».
+    let ok = unsafe { MoveFileExW(ancho.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn gestor(acceso: ServiceManagerAccess) -> Result<ServiceManager, String> {
