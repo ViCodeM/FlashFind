@@ -6,6 +6,7 @@ use flashfind_protocolo::{Orden, Respuesta};
 use gpui_kit::{ScrollStrategy, UniformListScrollHandle};
 
 use super::estado::{Busqueda, Pedido};
+use super::filtros::Filtros;
 use super::resaltado;
 use super::trabajador::Trabajador;
 
@@ -42,6 +43,15 @@ impl Buscador {
 
     pub fn ordenar(&mut self, orden: Orden) {
         if self.pedir(|b| b.ordenar(orden)) {
+            self.lista.scroll_to_item(0, ScrollStrategy::Top);
+        }
+    }
+
+    /// Cambia los filtros a partir de los actuales.
+    pub fn filtrar(&mut self, cambio: impl FnOnce(&mut Filtros)) {
+        let mut filtros = self.busqueda.filtros.clone();
+        cambio(&mut filtros);
+        if self.pedir(|b| b.cambiar_filtros(filtros)) {
             self.lista.scroll_to_item(0, ScrollStrategy::Top);
         }
     }

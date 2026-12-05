@@ -32,7 +32,7 @@ pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> Div {
         .text_size(px(12.))
         .text_color(tema.tenue)
         .child(partes::conexion(&barra.compartido.read(cx).conexion, tema))
-        .child(partes::cuenta(busqueda))
+        .child(partes::cuenta_o_aviso(busqueda, &barra.operaciones, tema))
         .children(partes::opciones_prendidas(busqueda).map(|texto| div().text_color(tema.acento).child(texto)))
         // El hueco del pie sirve para arrastrar la barra a otro lado.
         .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))

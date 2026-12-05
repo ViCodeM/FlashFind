@@ -1,0 +1,286 @@
+//! Lo que se hace con un resultado, igual en la barra y en la ventana
+//! completa: el menú de los tres puntos (o clic derecho), sus atajos, los
+//! diálogos de renombrar y de papelera, y el aviso corto de lo que se hizo.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui_kit::component::input::InputState;
+use gpui_kit::{App, AppContext, ClipboardItem, Context, Entity, KeyDownEvent, Keystroke, Pixels, Point, Window};
+
+use crate::sistema::acciones;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accion {
+    Abrir,
+    Ubicacion,
+    CopiarRuta,
+    CopiarArchivo,
+    Renombrar,
+    Papelera,
+}
+
+/// El menú, en orden: qué hace, cómo se dice y su atajo.
+pub const MENU: [(Accion, &str, &str); 6] = [
+    (Accion::Abrir, "Abrir", "Enter"),
+    (Accion::Ubicacion, "Abrir ubicación", "Ctrl+Enter"),
+    (Accion::CopiarRuta, "Copiar ruta", "Ctrl+Shift+C"),
+    (Accion::CopiarArchivo, "Copiar archivo", "Ctrl+C"),
+    (Accion::Renombrar, "Renombrar", "F2"),
+    (Accion::Papelera, "Enviar a la papelera", "Supr"),
+];
+
+/// El menú abierto: de qué fila, dónde se dibuja y cuál opción está marcada.
+pub struct Menu {
+    pub fila: usize,
+    pub donde: Point<Pixels>,
+    pub marcada: usize,
+}
+
+pub enum Dialogo {
+    Renombrar { ruta: PathBuf, entrada: Entity<InputState>, error: Option<String> },
+    Papelera { ruta: PathBuf },
+}
+
+/// Cómo terminó una acción.
+pub enum Desenlace {
+    Nada,
+    /// Se abrió algo: la barra se esconde.
+    Abierto,
+    Aviso(String),
+    Error(String),
+}
+
+#[derive(Default)]
+pub struct Operaciones {
+    pub menu: Option<Menu>,
+    pub dialogo: Option<Dialogo>,
+    /// El aviso corto del pie («Ruta copiada») y su número, para quitar solo ese.
+    pub aviso: Option<(u64, String)>,
+    avisos: u64,
+}
+
+impl Operaciones {
+    pub fn hacer(&mut self, accion: Accion, ruta: PathBuf, window: &mut Window, cx: &mut App) -> Desenlace {
+        self.menu = None;
+        let hecho = match accion {
+            Accion::Abrir => acciones::abrir(&ruta).map(|()| Desenlace::Abierto),
+            Accion::Ubicacion => acciones::abrir_ubicacion(&ruta).map(|()| Desenlace::Abierto),
+            Accion::CopiarRuta => {
+                cx.write_to_clipboard(ClipboardItem::new_string(ruta.to_string_lossy().into_owned()));
+                Ok(Desenlace::Aviso("Ruta copiada".into()))
+            }
+            Accion::CopiarArchivo => acciones::copiar_archivo(&ruta)
+                .map(|()| Desenlace::Aviso("Archivo copiado: pégalo con Ctrl+V en una carpeta".into())),
+            Accion::Renombrar => {
+                let nombre = nombre_de(&ruta);
+                let entrada = cx.new(|cx| InputState::new(window, cx).default_value(nombre));
+                entrada.update(cx, |e, cx| {
+                    e.select_all(window, cx);
+                    e.focus(window, cx);
+                });
+                self.dialogo = Some(Dialogo::Renombrar { ruta, entrada, error: None });
+                Ok(Desenlace::Nada)
+            }
+            Accion::Papelera => {
+                self.dialogo = Some(Dialogo::Papelera { ruta });
+                Ok(Desenlace::Nada)
+            }
+        };
+        hecho.unwrap_or_else(Desenlace::Error)
+    }
+
+    /// Enter o el botón principal del diálogo.
+    pub fn confirmar(&mut self, cx: &App) -> Desenlace {
+        match self.dialogo.take() {
+            Some(Dialogo::Renombrar { ruta, entrada, .. }) => {
+                let nuevo = entrada.read(cx).value().to_string();
+                match acciones::renombrar(&ruta, &nuevo) {
+                    Ok(destino) => Desenlace::Aviso(format!("Renombrado a «{}»", nombre_de(&destino))),
+                    Err(error) => {
+                        // Se queda abierto para corregir el nombre.
+                        self.dialogo = Some(Dialogo::Renombrar { ruta, entrada, error: Some(error) });
+                        Desenlace::Nada
+                    }
+                }
+            }
+            Some(Dialogo::Papelera { ruta }) => match acciones::a_la_papelera(&ruta) {
+                Ok(()) => Desenlace::Aviso(format!("«{}» se envió a la papelera", nombre_de(&ruta))),
+                Err(error) => Desenlace::Error(error),
+            },
+            None => Desenlace::Nada,
+        }
+    }
+
+    pub fn cancelar(&mut self) {
+        self.menu = None;
+        self.dialogo = None;
+    }
+
+    fn avisar(&mut self, texto: String) -> u64 {
+        self.avisos += 1;
+        self.aviso = Some((self.avisos, texto));
+        self.avisos
+    }
+
+    fn quitar_aviso(&mut self, numero: u64) {
+        if self.aviso.as_ref().is_some_and(|(n, _)| *n == numero) {
+            self.aviso = None;
+        }
+    }
+}
+
+fn nombre_de(ruta: &std::path::Path) -> String {
+    ruta.file_name().map_or_else(|| ruta.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// El atajo de una acción, si lo es. Ctrl+C copia el archivo solo si no hay
+/// texto elegido en el buscador; Supr, solo con el cursor al final del texto
+/// (ahí no borraría nada).
+pub fn accion_de_tecla(golpe: &Keystroke, entrada: &InputState) -> Option<Accion> {
+    let m = &golpe.modifiers;
+    let sin_seleccion = entrada.selected_range().is_empty();
+    match golpe.key.as_str() {
+        "enter" if m.control => Some(Accion::Ubicacion),
+        "enter" => Some(Accion::Abrir),
+        "f2" => Some(Accion::Renombrar),
+        "c" if m.control && m.shift => Some(Accion::CopiarRuta),
+        "c" if m.control && sin_seleccion => Some(Accion::CopiarArchivo),
+        "delete" if sin_seleccion && entrada.cursor() >= entrada.value().len() => Some(Accion::Papelera),
+        _ => None,
+    }
+}
+
+/// La barra y la ventana completa: cada una dice dónde están sus piezas y
+/// qué hace después; lo demás es común.
+pub trait ConOperaciones: 'static + Sized {
+    fn operaciones(&mut self) -> &mut Operaciones;
+    fn entrada(&self) -> &Entity<InputState>;
+    /// La ruta de la fila elegida (y elige `fila` si se da).
+    fn ruta_de_fila(&mut self, fila: Option<usize>) -> Option<PathBuf>;
+    fn mostrar_problema(&mut self, problema: String);
+    /// Después de abrir algo (la barra se esconde).
+    fn al_abrir(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+    /// Se abrió o cerró el menú o un diálogo (la barra cambia de alto).
+    fn al_cambiar(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+    /// Dónde abrir el menú cuando se pide con el teclado.
+    fn donde_menu_de_teclado(&self, window: &Window) -> Point<Pixels>;
+
+    fn abrir_menu(&mut self, fila: usize, donde: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.ruta_de_fila(Some(fila));
+        self.operaciones().menu = Some(Menu { fila, donde, marcada: 0 });
+        self.al_cambiar(window, cx);
+        cx.notify();
+    }
+
+    fn ejecutar(&mut self, accion: Accion, window: &mut Window, cx: &mut Context<Self>) {
+        let fila = self.operaciones().menu.as_ref().map(|m| m.fila);
+        let Some(ruta) = self.ruta_de_fila(fila) else { return };
+        let desenlace = self.operaciones().hacer(accion, ruta, window, cx);
+        self.despues(desenlace, window, cx);
+    }
+
+    fn confirmar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let desenlace = self.operaciones().confirmar(cx);
+        self.despues(desenlace, window, cx);
+    }
+
+    fn cancelar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.operaciones().cancelar();
+        self.al_cambiar(window, cx);
+        self.entrada().update(cx, |e, cx| e.focus(window, cx));
+        cx.notify();
+    }
+
+    fn despues(&mut self, desenlace: Desenlace, window: &mut Window, cx: &mut Context<Self>) {
+        match desenlace {
+            Desenlace::Nada => {}
+            Desenlace::Abierto => self.al_abrir(window, cx),
+            Desenlace::Aviso(texto) => self.mostrar_aviso(texto, window, cx),
+            Desenlace::Error(error) => self.mostrar_problema(error),
+        }
+        if self.operaciones().dialogo.is_none() {
+            self.entrada().update(cx, |e, cx| e.focus(window, cx));
+        }
+        self.al_cambiar(window, cx);
+        cx.notify();
+    }
+
+    /// El aviso se quita solo a los tres segundos (una sola espera, no un sondeo).
+    fn mostrar_aviso(&mut self, texto: String, window: &mut Window, cx: &mut Context<Self>) {
+        let numero = self.operaciones().avisar(texto);
+        cx.spawn_in(window, async move |vista, cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            let _ = vista.update(cx, |v, cx| {
+                v.operaciones().quitar_aviso(numero);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Lo que hacen las teclas con el menú o un diálogo abierto, y los atajos.
+    /// `true` si la tecla ya se usó.
+    fn tecla_de_operaciones(&mut self, evento: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let golpe = &evento.keystroke;
+        if self.operaciones().dialogo.is_some() {
+            match golpe.key.as_str() {
+                "enter" => self.confirmar(window, cx),
+                "escape" => self.cancelar(window, cx),
+                _ => return false,
+            }
+            return true;
+        }
+        if let Some(menu) = self.operaciones().menu.as_mut() {
+            match golpe.key.as_str() {
+                "up" => menu.marcada = menu.marcada.saturating_sub(1),
+                "down" => menu.marcada = (menu.marcada + 1).min(MENU.len() - 1),
+                "enter" => {
+                    let accion = MENU[menu.marcada].0;
+                    self.ejecutar(accion, window, cx);
+                }
+                _ => self.cancelar(window, cx),
+            }
+            cx.notify();
+            return true;
+        }
+        if golpe.key == "f10" && golpe.modifiers.shift {
+            if self.ruta_de_fila(None).is_some() {
+                let donde = self.donde_menu_de_teclado(window);
+                let fila = self.fila_elegida();
+                self.abrir_menu(fila, donde, window, cx);
+            }
+            return true;
+        }
+        let Some(accion) = accion_de_tecla(golpe, self.entrada().read(cx)) else { return false };
+        if self.ruta_de_fila(None).is_none() {
+            return false;
+        }
+        self.ejecutar(accion, window, cx);
+        true
+    }
+
+    fn fila_elegida(&self) -> usize;
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_aviso_viejo_no_borra_al_nuevo() {
+        let mut o = Operaciones::default();
+        let primero = o.avisar("Ruta copiada".into());
+        let segundo = o.avisar("Archivo copiado".into());
+        o.quitar_aviso(primero);
+        assert_eq!(o.aviso.as_ref().map(|(n, _)| *n), Some(segundo), "el de antes ya no estaba");
+        o.quitar_aviso(segundo);
+        assert!(o.aviso.is_none());
+    }
+
+    #[test]
+    fn el_menu_tiene_las_seis_acciones_con_su_atajo() {
+        let atajos: Vec<&str> = MENU.iter().map(|(_, _, atajo)| *atajo).collect();
+        assert_eq!(atajos, ["Enter", "Ctrl+Enter", "Ctrl+Shift+C", "Ctrl+C", "F2", "Supr"]);
+    }
+}

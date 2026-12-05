@@ -9,6 +9,7 @@ use super::tema::Tema;
 use crate::busqueda::estado::{Busqueda, Resultado};
 use crate::conexion::Estado;
 use crate::formato;
+use crate::operaciones::Operaciones;
 
 /// «Aa» o «ab»: prendido se ve con el acento. El clic lo pone quien lo usa.
 pub fn opcion(texto: &'static str, prendida: bool, tema: Tema) -> Stateful<Div> {
@@ -79,6 +80,14 @@ pub fn cuenta(busqueda: &Busqueda) -> String {
             format!("{} {palabra} · {}", formato::miles(*total), formato::tiempo(*microsegundos))
         }
         _ => String::new(),
+    }
+}
+
+/// El aviso de lo último que se hizo («Ruta copiada») o, si no hay, la cuenta.
+pub fn cuenta_o_aviso(busqueda: &Busqueda, operaciones: &Operaciones, tema: Tema) -> Div {
+    match &operaciones.aviso {
+        Some((_, aviso)) => div().text_color(tema.en_vivo).child(aviso.clone()),
+        None => div().child(cuenta(busqueda)),
     }
 }
 

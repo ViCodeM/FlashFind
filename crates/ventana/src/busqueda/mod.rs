@@ -3,5 +3,6 @@
 
 pub mod buscador;
 pub mod estado;
+pub mod filtros;
 pub mod resaltado;
 pub mod trabajador;

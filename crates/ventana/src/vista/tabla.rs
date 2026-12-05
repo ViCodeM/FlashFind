@@ -30,7 +30,7 @@ pub const COLUMNAS: [Columna; 4] = [
     Columna { orden: Orden::Nombre, titulo: "Nombre", ancho: Ancho::Parte(3.), derecha: false },
     Columna { orden: Orden::Ruta, titulo: "Carpeta", ancho: Ancho::Parte(4.), derecha: false },
     Columna { orden: Orden::Tamano, titulo: "Tamaño", ancho: Ancho::Fijo(ANCHO_TAMANO), derecha: true },
-    Columna { orden: Orden::Fecha, titulo: "Fecha", ancho: Ancho::Fijo(ANCHO_FECHA), derecha: true },
+    Columna { orden: Orden::Fecha, titulo: "Modificado", ancho: Ancho::Fijo(ANCHO_FECHA), derecha: true },
 ];
 
 /// La celda con el ancho de su columna (la fila y el encabezado cuadran).
@@ -71,6 +71,11 @@ pub fn fila_de_encabezados(tema: Tema) -> Div {
         .border_b_1()
         .border_color(tema.borde)
         .text_size(px(12.))
+}
+
+/// El hueco del encabezado sobre la columna de los tres puntos.
+pub fn hueco_del_menu() -> Div {
+    div().w(px(28.)).flex_none()
 }
 
 /// Una fila de la tabla.

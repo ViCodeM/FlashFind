@@ -6,6 +6,8 @@
 use chrono::Local;
 use flashfind_protocolo::{Direccion, Fila, Orden, Pregunta, Respuesta};
 
+use super::filtros::Filtros;
+
 /// Filas que muestra la barra si el usuario no la agrandó.
 pub const FILAS_DE_FABRICA: u32 = 8;
 
@@ -50,6 +52,8 @@ pub struct Busqueda {
     /// Por qué columna y en qué sentido se ordena (la barra: por relevancia).
     pub orden: Orden,
     pub direccion: Direccion,
+    /// Lo elegido en «Filtros» (solo la ventana completa los usa).
+    pub filtros: Filtros,
     /// Cuántas filas se ven a la vez (las que caben en la barra).
     filas: u32,
     /// Ya se pidieron las filas que siguen y aún no llegan.
@@ -67,6 +71,7 @@ impl Default for Busqueda {
             palabra_completa: false,
             orden: Orden::Relevancia,
             direccion: Direccion::Ascendente,
+            filtros: Filtros::default(),
             filas: FILAS_DE_FABRICA,
             pidiendo_mas: false,
             ultimo: 0,
@@ -161,6 +166,27 @@ impl Busqueda {
         self.pedir()
     }
 
+    /// Cambia los filtros y busca de nuevo (con filtros se busca aunque no
+    /// haya texto: «todos los PDF de D:»).
+    pub fn cambiar_filtros(&mut self, filtros: Filtros) -> Option<Pedido> {
+        if filtros == self.filtros {
+            return None;
+        }
+        self.filtros = filtros;
+        self.seleccion = 0;
+        self.pedir()
+    }
+
+    /// Lo que se le pregunta al servicio: lo escrito y los filtros.
+    fn consulta(&self) -> String {
+        [self.texto.trim(), &self.filtros.a_consulta()]
+            .iter()
+            .filter(|p| !p.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// Ordena por esa columna. Si ya era esa, invierte el sentido. Tamaño y
     /// fecha empiezan por lo más grande y lo más nuevo; nombre y ruta, de la A.
     pub fn ordenar(&mut self, orden: Orden) -> Option<Pedido> {
@@ -194,7 +220,7 @@ impl Busqueda {
 
     /// Guarda una respuesta. `false` si era de un pedido viejo y se descartó.
     pub fn recibir(&mut self, numero: u64, respuesta: Result<Respuesta, String>) -> bool {
-        if numero != self.ultimo || self.texto.trim().is_empty() {
+        if numero != self.ultimo || self.consulta().is_empty() {
             return false;
         }
         let mas = std::mem::take(&mut self.pidiendo_mas);
@@ -242,7 +268,7 @@ impl Busqueda {
     fn pedir_con(&mut self, cuantas: u32) -> Option<Pedido> {
         self.ultimo += 1;
         self.pidiendo_mas = false;
-        if self.texto.trim().is_empty() {
+        if self.consulta().is_empty() {
             self.resultado = None;
             return None;
         }
@@ -252,7 +278,7 @@ impl Busqueda {
     fn pregunta(&self, desde: u32, cuantos: u32) -> Pregunta {
         let ahora = Local::now();
         Pregunta {
-            texto: self.texto.clone(),
+            texto: self.consulta(),
             distinguir_mayusculas: self.distinguir_mayusculas,
             palabra_completa: self.palabra_completa,
             orden: self.orden,
@@ -364,6 +390,17 @@ mod pruebas {
         let p = b.ordenar(Orden::Nombre).unwrap();
         assert_eq!((p.pregunta.orden, p.pregunta.direccion), (Orden::Nombre, Direccion::Ascendente));
         assert_eq!(b.repetir().unwrap().pregunta.orden, Orden::Nombre, "el orden se queda al repetir");
+    }
+
+    #[test]
+    fn los_filtros_van_en_la_pregunta_aunque_no_haya_texto() {
+        let mut b = Busqueda::default();
+        let filtros = Filtros { unidad: Some('D'), ..Default::default() };
+        let p = b.cambiar_filtros(filtros.clone()).unwrap();
+        assert_eq!(p.pregunta.texto, r"ruta:D:\");
+        assert!(b.cambiar_filtros(filtros).is_none(), "los mismos: no se repite");
+        let p = b.escribir("informe").unwrap();
+        assert_eq!(p.pregunta.texto, r"informe ruta:D:\");
     }
 
     #[test]

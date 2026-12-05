@@ -1,10 +1,13 @@
 //! Lo que se ve. Solo dibuja: la lógica vive en `barra` y `busqueda`.
 
 mod bordes;
+pub mod dialogo;
 mod dibujo;
 pub mod fila;
 pub mod medidas;
+pub mod menu;
 pub mod partes;
 pub mod pie;
+pub mod recursos;
 pub mod tabla;
 pub mod tema;

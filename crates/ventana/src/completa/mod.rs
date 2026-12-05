@@ -4,6 +4,7 @@
 //! dibuja está en `dibujo`.
 
 mod dibujo;
+mod filtros;
 
 use std::sync::Arc;
 
@@ -16,9 +17,10 @@ use gpui_kit::{
 
 use crate::busqueda::buscador::Buscador;
 use crate::busqueda::estado::ruta_de;
+use crate::busqueda::filtros::Filtros;
 use crate::busqueda::trabajador::Trabajador;
 use crate::compartido::{Compartido, IndiceAlDia};
-use crate::sistema::acciones;
+use crate::operaciones::{Accion, ConOperaciones, Operaciones};
 use crate::sistema::iconos::Clave;
 use crate::sistema::ventana::Nativa;
 use crate::vista::medidas::{ALTO_ENCABEZADO, ALTO_FILA_TABLA};
@@ -26,6 +28,8 @@ use crate::vista::tema::{self, Tema};
 
 /// Lo que ocupan el buscador y el pie: el resto es para la tabla.
 const ALTO_FUERA_DE_LA_LISTA: f32 = 64. + ALTO_ENCABEZADO + 36. + 16.;
+/// La fila de etiquetas de los filtros, cuando hay alguno puesto.
+const ALTO_ETIQUETAS: f32 = 26. + 12.;
 
 pub struct Completa {
     pub(crate) entrada: Entity<InputState>,
@@ -34,6 +38,11 @@ pub struct Completa {
     pub(crate) tema: Tema,
     /// Por qué falló lo último que se intentó (abrir, carpeta…).
     pub(crate) problema: Option<String>,
+    /// El menú de un resultado, los diálogos y el aviso del pie.
+    pub(crate) operaciones: Operaciones,
+    /// Si el panel de «Filtros» está abierto, y las unidades que ofrece.
+    pub(crate) filtros_abierto: bool,
+    pub(crate) unidades: Vec<char>,
     nativa: Option<Nativa>,
     _avisos: Vec<Subscription>,
 }
@@ -72,15 +81,27 @@ impl Completa {
         let mut buscador = Buscador::nuevo(trabajador);
         // Empieza ordenada por nombre: aquí se buscan listas, no el mejor resultado.
         buscador.busqueda.orden = Orden::Nombre;
-        Self {
+        let mut completa = Self {
             entrada,
             buscador,
             compartido,
             tema: tema::seguir(window, cx),
             problema: None,
+            operaciones: Operaciones::default(),
+            filtros_abierto: false,
+            unidades: Vec::new(),
             nativa: Nativa::de(window),
             _avisos: avisos,
+        };
+        if crate::prueba::filtros() {
+            completa.unidades = crate::sistema::unidades::presentes();
+            completa.filtros_abierto = true;
+            completa.buscador.filtrar(|f| {
+                f.unidad = Some('C');
+                f.clase = Some(crate::busqueda::filtros::Clase::Documentos);
+            });
         }
+        completa
     }
 
     /// La trae al frente y, si llega un texto, lo busca (lo que se escribió en la barra).
@@ -106,7 +127,16 @@ impl Completa {
     }
 
     pub(crate) fn tecla(&mut self, evento: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tecla_de_operaciones(evento, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let golpe = &evento.keystroke;
+        if self.filtros_abierto && golpe.key == "escape" {
+            self.cerrar_filtros(cx);
+            cx.stop_propagation();
+            return;
+        }
         let pagina = self.filas_a_la_vista(window) as isize;
         match golpe.key.as_str() {
             "up" => self.buscador.mover(-1),
@@ -115,17 +145,16 @@ impl Completa {
             "pagedown" => self.buscador.mover(pagina),
             "home" if golpe.modifiers.control => self.buscador.ir_a(0),
             "end" if golpe.modifiers.control => self.buscador.ir_a(usize::MAX),
-            "enter" => self.abrir(golpe.modifiers.control),
             _ => return,
         }
         cx.stop_propagation();
         cx.notify();
     }
 
-    pub(crate) fn clic_en_fila(&mut self, indice: usize, clics: usize, cx: &mut Context<Self>) {
+    pub(crate) fn clic_en_fila(&mut self, indice: usize, clics: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.buscador.busqueda.elegir(indice);
         if clics >= 2 {
-            self.abrir(false);
+            self.ejecutar(Accion::Abrir, window, cx);
         }
         cx.notify();
     }
@@ -140,16 +169,26 @@ impl Completa {
         cx.notify();
     }
 
-    pub(crate) fn icono(&self, clave: Clave, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
-        self.compartido.update(cx, |c, _| c.icono(clave))
+    /// Abre el panel; las unidades se leen ahora (por si se puso una USB).
+    pub(crate) fn abrir_filtros(&mut self, cx: &mut Context<Self>) {
+        self.unidades = crate::sistema::unidades::presentes();
+        self.filtros_abierto = true;
+        cx.notify();
     }
 
-    /// Abre lo elegido (o su carpeta). La ventana se queda: aquí se revisa una lista.
-    fn abrir(&mut self, ubicacion: bool) {
-        let Some(fila) = self.buscador.busqueda.seleccionada() else { return };
-        let ruta = ruta_de(fila);
-        let hecho = if ubicacion { acciones::abrir_ubicacion(&ruta) } else { acciones::abrir(&ruta) };
-        self.problema = hecho.err();
+    pub(crate) fn cerrar_filtros(&mut self, cx: &mut Context<Self>) {
+        self.filtros_abierto = false;
+        cx.notify();
+    }
+
+    pub(crate) fn filtrar(&mut self, cambio: impl FnOnce(&mut Filtros), cx: &mut Context<Self>) {
+        self.problema = None;
+        self.buscador.filtrar(cambio);
+        cx.notify();
+    }
+
+    pub(crate) fn icono(&self, clave: Clave, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        self.compartido.update(cx, |c, _| c.icono(clave))
     }
 
     fn al_escribir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -162,7 +201,38 @@ impl Completa {
 
     /// Cuántas filas caben en la tabla con el alto actual (AvPág y RePág).
     fn filas_a_la_vista(&self, window: &Window) -> u32 {
-        let alto = f32::from(window.viewport_size().height) - ALTO_FUERA_DE_LA_LISTA;
+        let etiquetas = if self.buscador.busqueda.filtros.cuantos() > 0 { ALTO_ETIQUETAS } else { 0. };
+        let alto = f32::from(window.viewport_size().height) - ALTO_FUERA_DE_LA_LISTA - etiquetas;
         (alto / ALTO_FILA_TABLA).floor().max(1.) as u32
+    }
+}
+
+impl ConOperaciones for Completa {
+    fn operaciones(&mut self) -> &mut Operaciones {
+        &mut self.operaciones
+    }
+
+    fn entrada(&self) -> &Entity<InputState> {
+        &self.entrada
+    }
+
+    fn ruta_de_fila(&mut self, fila: Option<usize>) -> Option<std::path::PathBuf> {
+        if let Some(fila) = fila {
+            self.buscador.busqueda.elegir(fila);
+        }
+        self.buscador.busqueda.seleccionada().map(ruta_de)
+    }
+
+    fn fila_elegida(&self) -> usize {
+        self.buscador.busqueda.seleccion()
+    }
+
+    fn mostrar_problema(&mut self, problema: String) {
+        self.problema = Some(problema);
+    }
+
+    fn donde_menu_de_teclado(&self, window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let ancho = f32::from(window.viewport_size().width);
+        gpui_kit::point(px(ancho - crate::vista::menu::ANCHO_MENU - 24.), px(140.))
     }
 }

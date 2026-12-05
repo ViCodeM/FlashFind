@@ -3,19 +3,20 @@
 
 use flashfind_protocolo::Respuesta;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{AppContext, Context, Entity, KeyDownEvent, Subscription, Window, px, size};
+use gpui_kit::{AppContext, Context, Entity, KeyDownEvent, Pixels, Point, Subscription, Window, point, px, size};
 
 use crate::busqueda::buscador::Buscador;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::busqueda::trabajador::Trabajador;
 use crate::compartido::{Compartido, IndiceAlDia};
 use crate::lugar::Lugar;
+use crate::operaciones::{Accion, ConOperaciones, Operaciones};
 use crate::senal::{Canal, Senal};
-use crate::sistema::acciones;
 use crate::sistema::iconos::Clave;
 use crate::sistema::ventana::{Borde, Estiron, Nativa};
 use crate::vista::medidas;
 use crate::vista::tema::{self, Tema};
+use crate::vista::{dialogo, menu};
 
 pub struct Barra {
     pub(crate) entrada: Entity<InputState>,
@@ -24,6 +25,8 @@ pub struct Barra {
     pub(crate) tema: Tema,
     /// Por qué falló lo último que se intentó (abrir, carpeta…).
     pub(crate) problema: Option<String>,
+    /// El menú de un resultado, los diálogos y el aviso del pie.
+    pub(crate) operaciones: Operaciones,
     canal: Canal,
     /// Dónde está y de qué tamaño la dejó el usuario.
     lugar: Lugar,
@@ -54,6 +57,7 @@ impl Barra {
             compartido,
             tema: Tema::de(window.appearance()),
             problema: None,
+            operaciones: Operaciones::default(),
             canal,
             lugar,
             guardado: lugar,
@@ -116,6 +120,10 @@ impl Barra {
     }
 
     pub(crate) fn tecla(&mut self, evento: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tecla_de_operaciones(evento, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let golpe = &evento.keystroke;
         let pagina = self.buscador.busqueda.filas() as isize;
         match golpe.key.as_str() {
@@ -123,7 +131,6 @@ impl Barra {
             "down" => self.buscador.mover(1),
             "pageup" => self.buscador.mover(-pagina),
             "pagedown" => self.buscador.mover(pagina),
-            "enter" => self.abrir(golpe.modifiers.control, window),
             "escape" => self.esconder(window),
             _ => return,
         }
@@ -135,8 +142,7 @@ impl Barra {
     pub(crate) fn clic_en_fila(&mut self, indice: usize, clics: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.buscador.busqueda.elegir(indice);
         if clics >= 2 {
-            self.abrir(false, window);
-            self.ajustar_alto(window);
+            self.ejecutar(Accion::Abrir, window, cx);
         }
         cx.notify();
     }
@@ -151,17 +157,6 @@ impl Barra {
         let texto = self.entrada.read(cx).value().to_string();
         self.esconder(window);
         self.canal.mandar(Senal::VerTodos(Some(texto)));
-    }
-
-    /// Abre lo elegido (o su carpeta) y, si salió bien, se esconde.
-    pub(crate) fn abrir(&mut self, ubicacion: bool, window: &Window) {
-        let Some(fila) = self.buscador.busqueda.seleccionada() else { return };
-        let ruta = ruta_de(fila);
-        let hecho = if ubicacion { acciones::abrir_ubicacion(&ruta) } else { acciones::abrir(&ruta) };
-        match hecho {
-            Ok(()) => self.esconder(window),
-            Err(motivo) => self.problema = Some(motivo),
-        }
     }
 
     pub(crate) fn icono(&self, clave: Clave, cx: &mut Context<Self>) -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
@@ -224,6 +219,7 @@ impl Barra {
 
     fn esconder(&mut self, window: &Window) {
         self.problema = None;
+        self.operaciones.cancelar();
         self.recordar_lugar(window);
         if let Some(nativa) = self.nativa {
             nativa.esconder();
@@ -253,7 +249,52 @@ impl Barra {
             Resultado::Filas { filas, .. } if !filas.is_empty() => (filas.len().min(busqueda.filas() as usize), false),
             _ => (0, true),
         };
-        let alto = medidas::alto(filas, mensaje || self.problema.is_some()).min(self.lugar.alto_maximo);
+        let mut alto = medidas::alto(filas, mensaje || self.problema.is_some()).min(self.lugar.alto_maximo);
+        // El menú y los diálogos se dibujan dentro de la barra: mientras estén
+        // abiertos, la barra crece lo que haga falta para que se vean enteros.
+        if self.operaciones.dialogo.is_some() {
+            alto = alto.max(medidas::ALTO_CABEZA + dialogo::ALTO_DIALOGO);
+        } else if let Some(abierto) = &self.operaciones.menu {
+            alto = alto.max(f32::from(abierto.donde.y) + menu::ALTO_MENU + 12.);
+        }
         window.resize(size(px(self.lugar.ancho), px(alto)));
+    }
+}
+
+impl ConOperaciones for Barra {
+    fn operaciones(&mut self) -> &mut Operaciones {
+        &mut self.operaciones
+    }
+
+    fn entrada(&self) -> &Entity<InputState> {
+        &self.entrada
+    }
+
+    fn ruta_de_fila(&mut self, fila: Option<usize>) -> Option<std::path::PathBuf> {
+        if let Some(fila) = fila {
+            self.buscador.busqueda.elegir(fila);
+        }
+        self.buscador.busqueda.seleccionada().map(ruta_de)
+    }
+
+    fn fila_elegida(&self) -> usize {
+        self.buscador.busqueda.seleccion()
+    }
+
+    fn mostrar_problema(&mut self, problema: String) {
+        self.problema = Some(problema);
+    }
+
+    fn al_abrir(&mut self, window: &mut Window, _: &mut Context<Self>) {
+        self.esconder(window);
+    }
+
+    fn al_cambiar(&mut self, window: &mut Window, _: &mut Context<Self>) {
+        self.ajustar_alto(window);
+    }
+
+    fn donde_menu_de_teclado(&self, window: &Window) -> Point<Pixels> {
+        let ancho = f32::from(window.bounds().size.width);
+        point(px(ancho - menu::ANCHO_MENU - 12.), px(medidas::ALTO_CABEZA + 8.))
     }
 }

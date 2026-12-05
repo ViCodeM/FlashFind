@@ -10,20 +10,21 @@ use gpui_kit::{
     Styled, Window, div, px, uniform_list,
 };
 
-use super::Completa;
+use super::{Completa, filtros};
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::sistema::iconos::Clave;
 use crate::vista::fila::Datos;
 use crate::vista::medidas::ALTO_FILA_TABLA;
-use crate::vista::partes;
 use crate::vista::tabla::{self, COLUMNAS};
 use crate::vista::tema::Tema;
+use crate::vista::{dialogo, menu, partes};
 
 impl Render for Completa {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tema = self.tema;
         div()
             .id("completa")
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -35,8 +36,12 @@ impl Render for Completa {
             .font_family("Segoe UI")
             .capture_key_down(cx.listener(Self::tecla))
             .child(self.cabeza(cx))
+            .children(filtros::etiquetas(self, cx))
             .child(self.tabla(cx))
             .child(self.pie(cx))
+            .when(self.filtros_abierto, |raiz| raiz.child(filtros::panel(self, window, cx)))
+            .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
+            .children(self.operaciones.dialogo.as_ref().map(|d| dialogo::dibujar(d, tema, cx)))
     }
 }
 
@@ -82,17 +87,19 @@ impl Completa {
                     .underline()
                     .on_click(cx.listener(|c, _, _, cx| c.alternar(false, cx))),
             )
+            .child(filtros::boton(self, cx))
     }
 
     /// La tarjeta con los encabezados y la lista (o un aviso).
     fn tabla(&mut self, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
         let (orden, direccion) = (self.buscador.busqueda.orden, self.buscador.busqueda.direccion);
-        let encabezados = tabla::fila_de_encabezados(tema).children(COLUMNAS.iter().map(|columna| {
+        let columnas = COLUMNAS.iter().map(|columna| {
             let pide = columna.orden;
             tabla::encabezado(columna, orden, direccion, tema)
                 .on_click(cx.listener(move |c, _, _, cx| c.ordenar(pide, cx)))
-        }));
+        });
+        let encabezados = tabla::fila_de_encabezados(tema).children(columnas).child(tabla::hueco_del_menu());
         div()
             .flex_1()
             .min_h_0()
@@ -144,13 +151,14 @@ impl Completa {
             elegida: i == elegida,
             hoy: Local::now().date_naive(),
         };
-        tabla::dibujar(datos, tema)
+        let fila = tabla::dibujar(datos, tema)
+            .child(menu::boton(i, tema, cx))
             .id(("fila", i))
-            .on_click(cx.listener(move |c, evento: &gpui_kit::ClickEvent, _, cx| {
-                c.clic_en_fila(i, evento.click_count(), cx);
+            .on_click(cx.listener(move |c, evento: &gpui_kit::ClickEvent, window, cx| {
+                c.clic_en_fila(i, evento.click_count(), window, cx);
             }))
-            .when(i != elegida, |f| f.hover(|f| f.bg(tema.seleccion)))
-            .into_any_element()
+            .when(i != elegida, |f| f.hover(|f| f.bg(tema.seleccion)));
+        menu::con_clic_derecho(fila, i, cx).into_any_element()
     }
 
     fn pie(&self, cx: &mut Context<Self>) -> Div {
@@ -165,7 +173,7 @@ impl Completa {
             .text_size(px(12.))
             .text_color(tema.tenue)
             .child(partes::conexion(&self.compartido.read(cx).conexion, tema))
-            .child(partes::cuenta(busqueda))
+            .child(partes::cuenta_o_aviso(busqueda, &self.operaciones, tema))
             .children(partes::opciones_prendidas(busqueda).map(|texto| div().text_color(tema.acento).child(texto)))
             .child(div().flex_1())
             .child("Doble clic o Enter abre · Ctrl+Enter abre la carpeta · Clic en una columna ordena")

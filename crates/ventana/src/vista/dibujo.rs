@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::medidas::{ALTO_CABEZA, ALTO_FILA};
 use super::tema::Tema;
-use super::{bordes, fila, partes, pie};
+use super::{bordes, dialogo, fila, menu, partes, pie};
 use crate::barra::Barra;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::sistema::iconos::Clave;
@@ -35,6 +35,8 @@ impl Render for Barra {
             .child(self.cuerpo(cx))
             .child(pie::dibujar(self, cx))
             .child(bordes::dibujar(self, cx))
+            .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
+            .children(self.operaciones.dialogo.as_ref().map(|d| dialogo::dibujar(d, tema, cx)))
     }
 }
 
@@ -117,12 +119,13 @@ impl Barra {
             elegida: i == elegida,
             hoy: Local::now().date_naive(),
         };
-        fila::dibujar(datos, &tema)
+        let fila = fila::dibujar(datos, &tema)
+            .child(menu::boton(i, tema, cx))
             .id(("fila", i))
             .on_click(cx.listener(move |barra, evento: &gpui_kit::ClickEvent, window, cx| {
                 barra.clic_en_fila(i, evento.click_count(), window, cx);
             }))
-            .when(i != elegida, |f| f.hover(|f| f.bg(tema.seleccion)))
-            .into_any_element()
+            .when(i != elegida, |f| f.hover(|f| f.bg(tema.seleccion)));
+        menu::con_clic_derecho(fila, i, cx).into_any_element()
     }
 }

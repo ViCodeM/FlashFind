@@ -14,6 +14,7 @@ mod completa;
 mod conexion;
 mod formato;
 mod lugar;
+mod operaciones;
 mod prueba;
 mod senal;
 mod sistema;
@@ -39,7 +40,7 @@ use vista::medidas;
 fn main() {
     let (enviar, recibir) = futures::channel::mpsc::unbounded();
     let canal = Canal::nuevo(enviar);
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(vista::recursos::Recursos).run(move |cx| {
         gpui_kit::init(cx);
         if let Err(motivo) = arrancar(canal, recibir, cx) {
             eprintln!("FlashFind no pudo arrancar: {motivo}");

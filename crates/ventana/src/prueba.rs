@@ -18,3 +18,9 @@ pub fn sin_foco() -> bool {
 pub fn completa() -> bool {
     sin_foco() && std::env::var_os("FLASHFIND_PRUEBA_COMPLETA").is_some()
 }
+
+/// `FLASHFIND_PRUEBA_FILTROS`: la ventana completa abre con el panel de
+/// filtros abierto y dos filtros puestos, para verlo en la captura.
+pub fn filtros() -> bool {
+    completa() && std::env::var_os("FLASHFIND_PRUEBA_FILTROS").is_some()
+}
