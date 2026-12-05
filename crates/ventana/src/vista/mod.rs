@@ -4,5 +4,7 @@ mod bordes;
 mod dibujo;
 pub mod fila;
 pub mod medidas;
+pub mod partes;
 pub mod pie;
+pub mod tabla;
 pub mod tema;

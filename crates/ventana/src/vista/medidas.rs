@@ -7,6 +7,11 @@ pub const ANCHO_MINIMO: f32 = 480.;
 pub const ALTO_CABEZA: f32 = 52.;
 pub const ALTO_FILA: f32 = 46.;
 pub const ALTO_PIE: f32 = 38.;
+/// La ventana completa: filas de una línea, como una tabla.
+pub const ALTO_FILA_TABLA: f32 = 34.;
+pub const ALTO_ENCABEZADO: f32 = 34.;
+pub const ANCHO_TAMANO: f32 = 96.;
+pub const ANCHO_FECHA: f32 = 140.;
 /// Grosor de los bordes que se toman para cambiar el tamaño.
 pub const BORDE: f32 = 6.;
 /// Margen arriba y abajo de la lista.

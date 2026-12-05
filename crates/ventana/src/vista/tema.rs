@@ -1,11 +1,23 @@
 //! Colores de la barra, claro y oscuro: los de Nucleo.VM. Sigue al tema
 //! de Windows.
 
-use gpui_kit::{Rgba, WindowAppearance, rgb, rgba};
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::{App, Rgba, Window, WindowAppearance, rgb, rgba};
+
+/// Toma el tema de Windows para esa ventana (y los controles lo siguen).
+pub fn seguir(window: &mut Window, cx: &mut App) -> Tema {
+    let tema = Tema::de(window.appearance());
+    let modo = if tema.oscuro { ThemeMode::Dark } else { ThemeMode::Light };
+    Theme::change(modo, Some(window), cx);
+    tema
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Tema {
     pub oscuro: bool,
+    /// Detrás de las tarjetas, en la ventana completa (`--fondo` de Nucleo).
+    pub pagina: Rgba,
+    /// Las tarjetas: la barra entera y la tabla (`--superficie`).
     pub fondo: Rgba,
     pub borde: Rgba,
     pub separador: Rgba,
@@ -37,6 +49,7 @@ impl Tema {
     fn claro() -> Self {
         Self {
             oscuro: false,
+            pagina: rgb(0xF8FAFC),
             fondo: rgb(0xFFFFFF),
             borde: rgb(0xCBD5E1),
             separador: rgb(0xCBD5E1),
@@ -57,6 +70,7 @@ impl Tema {
     fn oscuro() -> Self {
         Self {
             oscuro: true,
+            pagina: rgb(0x0E1014),
             fondo: rgb(0x181C24),
             borde: rgb(0x262C38),
             separador: rgb(0x262C38),

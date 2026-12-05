@@ -1,5 +1,5 @@
-//! Lo que llega de los otros hilos (atajo, bandeja, servicio, iconos) a la
-//! barra. Todo pasa por un solo canal que la barra atiende en su hilo: nada
+//! Lo que llega de los otros hilos (atajo, bandeja, servicio, iconos) a las
+//! ventanas. Todo pasa por un solo canal que se atiende en el hilo de la pantalla: nada
 //! se consulta cada tantos segundos, cada cosa avisa cuando ocurre.
 
 use flashfind_protocolo::Respuesta;
@@ -14,9 +14,19 @@ pub enum Senal {
     /// Desde la bandeja: mostrarla siempre.
     Mostrar,
     Salir,
-    Contestacion(u64, Result<Respuesta, String>),
+    /// Abrir la ventana completa (o traerla al frente) buscando ese texto;
+    /// `None` la abre con lo que ya tenía.
+    VerTodos(Option<String>),
+    Contestacion(Destino, u64, Result<Respuesta, String>),
     Conexion(Novedad),
     Icono(Clave, Option<Pixeles>),
+}
+
+/// Cada ventana pregunta por su lado: la respuesta vuelve a la que preguntó.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destino {
+    Barra,
+    Completa,
 }
 
 #[derive(Clone)]

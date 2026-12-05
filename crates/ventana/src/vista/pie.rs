@@ -1,28 +1,24 @@
 //! El pie de la barra: si el servicio está en vivo, cuántos resultados hubo
-//! y en cuánto tiempo, y las teclas que sirven. Su hueco mueve la barra.
+//! y en cuánto tiempo, «Ver todos» y las teclas que sirven. Su hueco mueve
+//! la barra.
 
-use gpui_kit::{Div, InteractiveElement, IntoElement, ParentElement, Rgba, Styled, WindowControlArea, div, px};
+use gpui_kit::component::{Icon, IconName};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::{
+    Context, Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    WindowControlArea, div, px,
+};
 
 use super::medidas::ALTO_PIE;
+use super::partes;
 use super::tema::Tema;
 use crate::barra::Barra;
 use crate::busqueda::estado::Resultado;
-use crate::conexion::Estado;
-use crate::formato;
 
-pub fn dibujar(barra: &Barra, tema: &Tema) -> Div {
-    let (color, estado) = match &barra.conexion {
-        Estado::EnVivo { .. } => (tema.en_vivo, "En vivo"),
-        Estado::Conectando => (tema.tenue, "Conectando…"),
-        Estado::SinServicio(_) => (tema.sin_servicio, "Sin servicio"),
-    };
-    let cuenta = match barra.busqueda.resultado() {
-        Resultado::Filas { total, microsegundos, .. } => {
-            let palabra = if *total == 1 { "resultado" } else { "resultados" };
-            format!("{} {palabra} · {}", formato::miles(*total), formato::tiempo(*microsegundos))
-        }
-        _ => String::new(),
-    };
+pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> Div {
+    let tema = barra.tema;
+    let busqueda = &barra.buscador.busqueda;
+    let hay_filas = matches!(busqueda.resultado(), Resultado::Filas { filas, .. } if !filas.is_empty());
     div()
         .flex()
         .flex_none()
@@ -35,29 +31,33 @@ pub fn dibujar(barra: &Barra, tema: &Tema) -> Div {
         .bg(tema.pie)
         .text_size(px(12.))
         .text_color(tema.tenue)
-        .child(div().flex().items_center().gap(px(6.)).child(punto(color)).child(estado))
-        .child(cuenta)
-        .children(opciones(barra).map(|texto| div().text_color(tema.acento).child(texto)))
+        .child(partes::conexion(&barra.compartido.read(cx).conexion, tema))
+        .child(partes::cuenta(busqueda))
+        .children(partes::opciones_prendidas(busqueda).map(|texto| div().text_color(tema.acento).child(texto)))
         // El hueco del pie sirve para arrastrar la barra a otro lado.
         .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
-        .children(TECLAS.iter().map(|(tecla, que)| tecla_y_texto(tecla, que, tema)))
+        .when(hay_filas, |pie| pie.child(ver_todos(tema, cx)))
+        .children(TECLAS.iter().map(|(tecla, que)| tecla_y_texto(tecla, que, &tema)))
 }
 
-const TECLAS: [(&str, &str); 4] = [("↑↓", "moverse"), ("Enter", "abrir"), ("Ctrl+Enter", "carpeta"), ("Esc", "cerrar")];
+const TECLAS: [(&str, &str); 3] = [("↑↓", "moverse"), ("Enter", "abrir"), ("Esc", "cerrar")];
 
-/// Si «Aa» o «ab» están prendidos se dice con palabras: cambian mucho lo que sale.
-fn opciones(barra: &Barra) -> Option<String> {
-    let b = &barra.busqueda;
-    let prendidas: Vec<&str> =
-        [(b.distinguir_mayusculas, "Distingue mayúsculas"), (b.palabra_completa, "Solo palabra completa")]
-            .into_iter()
-            .filter_map(|(prendida, texto)| prendida.then_some(texto))
-            .collect();
-    (!prendidas.is_empty()).then(|| prendidas.join(" · "))
-}
-
-fn punto(color: Rgba) -> impl IntoElement {
-    div().size(px(8.)).rounded_full().bg(color)
+/// Abre la ventana completa con lo mismo que se buscó aquí.
+fn ver_todos(tema: Tema, cx: &mut Context<Barra>) -> impl IntoElement {
+    div()
+        .id("ver-todos")
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .px(px(6.))
+        .h(px(24.))
+        .rounded(px(5.))
+        .text_color(tema.acento)
+        .cursor_pointer()
+        .hover(|b| b.bg(tema.seleccion))
+        .child("Ver todos")
+        .child(Icon::new(IconName::ExternalLink).size(px(13.)))
+        .on_click(cx.listener(|barra, _, window, cx| barra.ver_todos(window, cx)))
 }
 
 fn tecla_y_texto(tecla: &str, que: &str, tema: &Tema) -> impl IntoElement {

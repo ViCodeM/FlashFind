@@ -47,6 +47,9 @@ pub struct Busqueda {
     texto: String,
     pub distinguir_mayusculas: bool,
     pub palabra_completa: bool,
+    /// Por qué columna y en qué sentido se ordena (la barra: por relevancia).
+    pub orden: Orden,
+    pub direccion: Direccion,
     /// Cuántas filas se ven a la vez (las que caben en la barra).
     filas: u32,
     /// Ya se pidieron las filas que siguen y aún no llegan.
@@ -62,6 +65,8 @@ impl Default for Busqueda {
             texto: String::new(),
             distinguir_mayusculas: false,
             palabra_completa: false,
+            orden: Orden::Relevancia,
+            direccion: Direccion::Ascendente,
             filas: FILAS_DE_FABRICA,
             pidiendo_mas: false,
             ultimo: 0,
@@ -156,6 +161,25 @@ impl Busqueda {
         self.pedir()
     }
 
+    /// Ordena por esa columna. Si ya era esa, invierte el sentido. Tamaño y
+    /// fecha empiezan por lo más grande y lo más nuevo; nombre y ruta, de la A.
+    pub fn ordenar(&mut self, orden: Orden) -> Option<Pedido> {
+        self.direccion = match (orden == self.orden, self.direccion) {
+            (true, Direccion::Ascendente) => Direccion::Descendente,
+            (true, Direccion::Descendente) => Direccion::Ascendente,
+            (false, _) if matches!(orden, Orden::Tamano | Orden::Fecha) => Direccion::Descendente,
+            (false, _) => Direccion::Ascendente,
+        };
+        self.orden = orden;
+        self.seleccion = 0;
+        self.pedir()
+    }
+
+    /// Pone la selección en esa fila sin salirse de lo cargado (Inicio y Fin).
+    pub fn ir_a(&mut self, indice: usize) {
+        self.seleccion = indice.min(self.cargadas().saturating_sub(1));
+    }
+
     pub fn alternar_palabra(&mut self) -> Option<Pedido> {
         self.palabra_completa = !self.palabra_completa;
         self.pedir()
@@ -231,8 +255,8 @@ impl Busqueda {
             texto: self.texto.clone(),
             distinguir_mayusculas: self.distinguir_mayusculas,
             palabra_completa: self.palabra_completa,
-            orden: Orden::Relevancia,
-            direccion: Direccion::Ascendente,
+            orden: self.orden,
+            direccion: self.direccion,
             desde,
             cuantos,
             ahora: ahora.timestamp(),
@@ -327,6 +351,19 @@ mod pruebas {
         let Ok(Respuesta::Pagina(mut p)) = pagina(&nombres) else { unreachable!() };
         p.total = total;
         Ok(Respuesta::Pagina(p))
+    }
+
+    #[test]
+    fn ordenar_por_la_misma_columna_invierte_el_sentido() {
+        let mut b = Busqueda::default();
+        b.escribir("x");
+        let p = b.ordenar(Orden::Fecha).unwrap();
+        assert_eq!((p.pregunta.orden, p.pregunta.direccion), (Orden::Fecha, Direccion::Descendente), "lo más nuevo");
+        let p = b.ordenar(Orden::Fecha).unwrap();
+        assert_eq!(p.pregunta.direccion, Direccion::Ascendente);
+        let p = b.ordenar(Orden::Nombre).unwrap();
+        assert_eq!((p.pregunta.orden, p.pregunta.direccion), (Orden::Nombre, Direccion::Ascendente));
+        assert_eq!(b.repetir().unwrap().pregunta.orden, Orden::Nombre, "el orden se queda al repetir");
     }
 
     #[test]

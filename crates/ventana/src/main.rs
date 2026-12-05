@@ -9,11 +9,15 @@
 
 mod barra;
 mod busqueda;
+mod compartido;
+mod completa;
 mod conexion;
 mod formato;
 mod lugar;
+mod prueba;
 mod senal;
 mod sistema;
+mod ventanas;
 mod vista;
 
 use futures::StreamExt;
@@ -24,10 +28,12 @@ use lugar::Lugar;
 
 use barra::Barra;
 use busqueda::trabajador::{self, Trabajador};
-use senal::{Canal, Senal};
+use compartido::Compartido;
+use senal::{Canal, Destino, Senal};
 use sistema::atajo::{self, Atajo};
 use sistema::bandeja::{self, Bandeja};
 use sistema::iconos::Iconos;
+use ventanas::Ventanas;
 use vista::medidas;
 
 fn main() {
@@ -49,11 +55,13 @@ fn arrancar(canal: Canal, mut recibir: UnboundedReceiver<Senal>, cx: &mut App) -
     let bandeja = Bandeja::crear(move |pedido| {
         c.mandar(match pedido {
             bandeja::Pedido::Abrir => Senal::Mostrar,
+            bandeja::Pedido::VerTodos => Senal::VerTodos(None),
             bandeja::Pedido::Salir => Senal::Salir,
         })
     })?;
     let c = canal.clone();
-    let trabajador = Trabajador::lanzar(trabajador::al_servicio(), move |n, r| c.mandar(Senal::Contestacion(n, r)))
+    let contestar = move |n, r| c.mandar(Senal::Contestacion(Destino::Barra, n, r));
+    let trabajador = Trabajador::lanzar(trabajador::al_servicio(), contestar)
         .map_err(|e| format!("No se pudo preparar las búsquedas: {e}"))?;
     let c = canal.clone();
     let iconos = Iconos::lanzar(move |clave, pixeles| c.mandar(Senal::Icono(clave, pixeles)))
@@ -61,19 +69,23 @@ fn arrancar(canal: Canal, mut recibir: UnboundedReceiver<Senal>, cx: &mut App) -
 
     let lugar = lugar_inicial(cx);
     // Solo en desarrollo: con un texto de prueba la barra arranca a la vista.
-    if cfg!(debug_assertions) && std::env::var_os("FLASHFIND_PRUEBA_TEXTO").is_some() {
-        canal.mandar(Senal::Mostrar);
+    if let Some(texto) = prueba::texto() {
+        canal.mandar(if prueba::completa() { Senal::VerTodos(Some(texto)) } else { Senal::Mostrar });
     }
-    let (ventana, barra) = gpui_kit::open_window(opciones(lugar), cx, |window, cx| {
-        cx.new(|cx| Barra::nueva(trabajador, iconos, canal, lugar, window, cx))
+    let compartido = cx.new(|_| Compartido::nuevo(iconos, canal.clone()));
+    let c = canal.clone();
+    let para_la_barra = compartido.clone();
+    let barra = gpui_kit::open_window(opciones(lugar), cx, |window, cx| {
+        cx.new(|cx| Barra::nueva(trabajador, para_la_barra, c, lugar, window, cx))
     })
     .map_err(|e| format!("No se pudo crear la barra: {e}"))?;
 
+    let mut ventanas = Ventanas::nuevas(barra, compartido, canal);
     cx.spawn(async move |cx| {
-        // El atajo y el icono viven mientras la barra atienda.
+        // El atajo y el icono viven mientras se atienda.
         let _vivos = (atajo, bandeja);
         while let Some(senal) = recibir.next().await {
-            let _ = cx.update_window(ventana, |_, window, cx| barra.update(cx, |b, cx| b.atender(senal, window, cx)));
+            ventanas.atender(senal, cx);
         }
     })
     .detach();

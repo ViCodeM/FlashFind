@@ -114,6 +114,12 @@ impl Nativa {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SW_SHOW, SetForegroundWindow, ShowWindow,
         };
+        if crate::prueba::sin_foco() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
+            // SAFETY: la ventana es de este proceso.
+            unsafe { ShowWindow(self.hwnd(), SW_SHOWNOACTIVATE) };
+            return;
+        }
         // SAFETY: llamadas sobre una ventana de este proceso; la unión de
         // hilos se deshace antes de salir.
         unsafe {

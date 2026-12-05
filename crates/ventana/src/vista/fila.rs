@@ -27,15 +27,7 @@ pub struct Datos<'a> {
 }
 
 pub fn dibujar(d: Datos<'_>, tema: &Tema) -> Div {
-    let tramos = resaltado::tramos(&d.fila.nombre, d.palabras, d.distinguir_mayusculas);
-    let marca = HighlightStyle {
-        font_weight: Some(FontWeight::SEMIBOLD),
-        color: Some(tema.marca_texto.into()),
-        background_color: Some(tema.marca_fondo.into()),
-        ..Default::default()
-    };
-    let nombre =
-        StyledText::new(d.fila.nombre.clone()).with_highlights(rangos(&tramos).into_iter().map(|r| (r, marca)));
+    let nombre = nombre_marcado(&d, tema);
     div()
         .w_full()
         .flex()
@@ -54,7 +46,7 @@ pub fn dibujar(d: Datos<'_>, tema: &Tema) -> Div {
                 }
             },
         )
-        .child(icono(d.icono))
+        .child(icono(d.icono.clone(), 20.))
         .child(
             div()
                 .flex_1()
@@ -66,11 +58,23 @@ pub fn dibujar(d: Datos<'_>, tema: &Tema) -> Div {
         .child(dato(formato::fecha(d.fila.modificado, d.hoy), 96., tema))
 }
 
-/// Mientras llega el de Windows, un hueco del mismo tamaño (la fila no brinca).
-fn icono(icono: Option<Arc<RenderImage>>) -> impl IntoElement {
-    let caja = div().size(px(20.)).flex_none();
+/// El nombre con lo buscado marcado (en negrita y con el color de marca).
+pub fn nombre_marcado(d: &Datos<'_>, tema: &Tema) -> StyledText {
+    let tramos = resaltado::tramos(&d.fila.nombre, d.palabras, d.distinguir_mayusculas);
+    let marca = HighlightStyle {
+        font_weight: Some(FontWeight::SEMIBOLD),
+        color: Some(tema.marca_texto.into()),
+        background_color: Some(tema.marca_fondo.into()),
+        ..Default::default()
+    };
+    StyledText::new(d.fila.nombre.clone()).with_highlights(rangos(&tramos).into_iter().map(|r| (r, marca)))
+}
+
+/// El icono de Windows. Mientras llega, un hueco del mismo tamaño (la fila no brinca).
+pub fn icono(icono: Option<Arc<RenderImage>>, lado: f32) -> impl IntoElement {
+    let caja = div().size(px(lado)).flex_none();
     match icono {
-        Some(imagen) => caja.child(img(ImageSource::Render(imagen)).size(px(20.))),
+        Some(imagen) => caja.child(img(ImageSource::Render(imagen)).size(px(lado))),
         None => caja,
     }
 }
