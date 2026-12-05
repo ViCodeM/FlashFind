@@ -9,7 +9,7 @@ use crate::combinacion::Combinacion;
 use crate::senal::{Canal, Senal};
 use crate::sistema::atajo::{self, Atajo};
 use crate::sistema::bandeja::{self, Bandeja};
-use crate::sistema::unica::Unica;
+use crate::sistema::unica::{Pedido, Unica};
 use crate::ventanas::Ventanas;
 
 pub struct Escritorio {
@@ -22,7 +22,12 @@ impl Escritorio {
     pub fn preparar(canal: &Canal, unica: Option<Unica>) -> Result<Self, String> {
         if let Some(unica) = &unica {
             let c = canal.clone();
-            unica.escuchar(move || c.mandar(Senal::Mostrar));
+            unica.escuchar(move |pedido| {
+                c.mandar(match pedido {
+                    Pedido::Mostrar => Senal::Mostrar,
+                    Pedido::Salir => Senal::Salir,
+                })
+            });
         }
         let c = canal.clone();
         let mut atajo = Atajo::nuevo(move || c.mandar(Senal::Alternar))?;

@@ -18,6 +18,7 @@ mod escritorio;
 mod formato;
 mod lugar;
 mod operaciones;
+mod orden;
 mod prueba;
 mod senal;
 mod sistema;
@@ -33,15 +34,25 @@ use lugar::Lugar;
 use barra::Barra;
 use busqueda::trabajador::{self, Trabajador};
 use compartido::Compartido;
+use std::process::ExitCode;
+use std::time::Duration;
+
 use escritorio::Escritorio;
+use orden::Orden;
 use senal::{Canal, Destino, Senal};
 use sistema::iconos::Iconos;
 use sistema::unica::{self, Arranque, Unica};
 use ventanas::Ventanas;
 use vista::medidas;
 
-fn main() {
-    let Some(unica) = ser_la_unica() else { return };
+fn main() -> ExitCode {
+    let orden = Orden::de(std::env::args().skip(1));
+    if orden == Orden::Salir {
+        // Para el instalador: 0 si ya no queda ninguna abierta.
+        let cerrada = unica::pedir_que_salga(unica::NOMBRE, ESPERA_AL_SALIR);
+        return if cerrada { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    let Some(unica) = ser_la_unica(orden) else { return ExitCode::SUCCESS };
     let (enviar, recibir) = futures::channel::mpsc::unbounded();
     let canal = Canal::nuevo(enviar);
     gpui_kit::application().with_assets(vista::recursos::Recursos).run(move |cx| {
@@ -51,18 +62,31 @@ fn main() {
             cx.quit();
         }
     });
+    ExitCode::SUCCESS
 }
 
-/// Si ya hay un FlashFind abierto, le pide que muestre la barra y esta copia
-/// no sigue. En prueba no se mira: nunca se despierta la copia real.
-fn ser_la_unica() -> Option<Option<Unica>> {
+/// Lo que espera `--salir` a que la copia abierta guarde su lugar y se cierre.
+const ESPERA_AL_SALIR: Duration = Duration::from_secs(15);
+
+/// Si ya hay un FlashFind abierto, esta copia no sigue: si se abrió a mano,
+/// antes le pide que muestre la barra. En prueba no se mira: nunca se
+/// despierta la copia real.
+fn ser_la_unica(orden: Orden) -> Option<Option<Unica>> {
     if prueba::sin_foco() {
         return Some(None);
     }
     match unica::tomar(unica::NOMBRE) {
-        Ok(Arranque::Primera(unica)) => Some(Some(unica)),
+        Ok(Arranque::Primera(unica)) => {
+            // Abierto a mano: la barra se muestra al momento (con Windows, no).
+            if orden == Orden::Abrir {
+                unica.pedir_al_arrancar(unica::Pedido::Mostrar);
+            }
+            Some(Some(unica))
+        }
         Ok(Arranque::YaAbierta) => {
-            unica::pedir_que_se_muestre(unica::NOMBRE);
+            if orden == Orden::Abrir {
+                unica::pedir(unica::NOMBRE, unica::Pedido::Mostrar);
+            }
             None
         }
         // Sin poder comprobarlo, mejor abrir que quedarse sin FlashFind.

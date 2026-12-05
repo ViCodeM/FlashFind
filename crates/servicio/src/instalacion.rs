@@ -48,8 +48,17 @@ pub fn instalar() -> Resultado {
     Ok(format!("Servicio {NOMBRE} instalado y corriendo desde {}", programa.display()))
 }
 
-/// Detiene y quita el servicio, su programa y su índice guardado.
-pub fn desinstalar() -> Resultado {
+/// Qué se borra al desinstalar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alcance {
+    /// El servicio, su índice y la carpeta del programa (a mano).
+    Todo,
+    /// El servicio y su índice; la carpeta la borra el desinstalador.
+    SoloServicio,
+}
+
+/// Detiene y quita el servicio y su índice guardado; con `Todo`, también el programa.
+pub fn desinstalar(alcance: Alcance) -> Resultado {
     let gestor = gestor(ServiceManagerAccess::CONNECT)?;
     let acceso = ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::DELETE;
     let servicio = gestor.open_service(NOMBRE, acceso).map_err(|e| format!("El servicio no está instalado: {e}"))?;
@@ -57,7 +66,8 @@ pub fn desinstalar() -> Resultado {
     servicio.delete().map_err(|e| format!("No se pudo quitar el servicio: {e}"))?;
     drop(servicio);
     let mut quitado = vec![format!("Servicio {NOMBRE} quitado")];
-    quitado.extend([carpeta_del_programa(), datos_del_servicio()].into_iter().flatten().filter_map(|c| borrar(&c)));
+    let programa = carpeta_del_programa().filter(|_| alcance == Alcance::Todo);
+    quitado.extend([programa, datos_del_servicio()].into_iter().flatten().filter_map(|c| borrar(&c)));
     Ok(quitado.join("; "))
 }
 

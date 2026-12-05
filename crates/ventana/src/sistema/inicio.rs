@@ -20,7 +20,7 @@ pub fn poner(prender: bool) -> Result<(), String> {
         return borrar(ARRANQUE, VALOR);
     }
     let exe = std::env::current_exe().map_err(|e| format!("No se sabe dónde está FlashFind: {e}"))?;
-    escribir(ARRANQUE, VALOR, &format!("\"{}\"", exe.display()))
+    escribir(ARRANQUE, VALOR, &format!("\"{}\" {}", exe.display(), crate::orden::ESCONDIDO))
 }
 
 fn leer(clave: &str, valor: &str) -> Option<String> {
