@@ -46,7 +46,7 @@ pub fn boton<V: ConFiltros>(v: &V, cx: &mut Context<V>) -> Stateful<Div> {
         })
         .child(Icon::new(Lucide::ListFilter).size(px(14.)))
         .child(texto)
-        .on_click(cx.listener(|c, _, window, cx| c.abrir_filtros(window, cx)))
+        .on_click(cx.listener(|c, _, window, cx| c.alternar_filtros(window, cx)))
 }
 
 /// Las etiquetas de los filtros puestos, cada una con su ×.
@@ -142,7 +142,7 @@ pub fn panel<V: ConFiltros>(v: &V, window: &Window, cx: &mut Context<V>) -> impl
                 .border_color(tema.borde)
                 .bg(tema.fondo)
                 .text_color(tema.texto)
-                .on_mouse_down_out(cx.listener(|c, _, window, cx| c.cerrar_filtros(window, cx)))
+                .on_mouse_down_out(cx.listener(|c, _, window, cx| c.cerrar_por_fuera(window, cx)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .children(grupos)
                 .child(div().h(px(1.)).bg(tema.borde))

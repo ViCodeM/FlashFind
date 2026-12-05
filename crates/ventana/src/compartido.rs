@@ -1,5 +1,5 @@
 //! Lo que la barra y la ventana completa comparten: el estado de la conexión
-//! con el servicio y los iconos de Windows ya pedidos. Cuando algo cambia
+//! con el servicio, los iconos de Windows ya pedidos y las búsquedas recientes. Cuando algo cambia
 //! avisa a las dos (nada se consulta cada tantos segundos).
 
 use std::sync::Arc;
@@ -8,11 +8,13 @@ use chrono::Local;
 use gpui_kit::{Context, EventEmitter, RenderImage};
 
 use crate::conexion::{self, Novedad};
+use crate::historial::Historial;
 use crate::senal::{Canal, Senal};
 use crate::sistema::iconos::{Clave, Iconos, Pixeles};
 
 pub struct Compartido {
     pub conexion: conexion::Estado,
+    pub historial: Historial,
     iconos: Iconos,
     canal: Canal,
 }
@@ -24,7 +26,12 @@ impl EventEmitter<IndiceAlDia> for Compartido {}
 
 impl Compartido {
     pub fn nuevo(iconos: Iconos, canal: Canal) -> Self {
-        let mut compartido = Self { conexion: conexion::Estado::SinServicio(String::new()), iconos, canal };
+        // En prueba no se toca el historial del usuario.
+        let historial = match crate::prueba::historial() {
+            Some(busquedas) => Historial::en_memoria(busquedas),
+            None => Historial::del_usuario(),
+        };
+        let mut compartido = Self { conexion: conexion::Estado::SinServicio(String::new()), historial, iconos, canal };
         compartido.reconectar_si_hace_falta();
         compartido
     }
@@ -33,6 +40,24 @@ impl Compartido {
         if self.conexion.aplicar(novedad, Local::now()) {
             cx.emit(IndiceAlDia);
         }
+        cx.notify();
+    }
+
+    /// Se abrió algo con esta búsqueda: queda arriba en las recientes.
+    pub fn recordar(&mut self, texto: &str, cx: &mut Context<Self>) {
+        if self.historial.agregar(texto) {
+            cx.notify();
+        }
+    }
+
+    pub fn olvidar(&mut self, indice: usize, cx: &mut Context<Self>) {
+        if self.historial.quitar(indice) {
+            cx.notify();
+        }
+    }
+
+    pub fn olvidar_todo(&mut self, cx: &mut Context<Self>) {
+        self.historial.borrar_todo();
         cx.notify();
     }
 

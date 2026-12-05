@@ -17,7 +17,7 @@ use crate::sistema::iconos::Clave;
 use crate::sistema::ventana::{Borde, Estiron, Nativa};
 use crate::vista::medidas;
 use crate::vista::tema::{self, Tema};
-use crate::vista::{dialogo, filtros, menu};
+use crate::vista::{dialogo, filtros, menu, recientes};
 
 pub struct Barra {
     pub(crate) entrada: Entity<InputState>,
@@ -30,6 +30,10 @@ pub struct Barra {
     pub(crate) operaciones: Operaciones,
     /// El panel de «Filtros».
     pub(crate) filtros: PanelDeFiltros,
+    /// Las búsquedas recientes (copia de las de `Compartido`, al día).
+    pub(crate) recientes: Vec<String>,
+    /// La reciente marcada con las flechas, si hay.
+    pub(crate) reciente: Option<usize>,
     canal: Canal,
     /// Dónde está y de qué tamaño la dejó el usuario.
     lugar: Lugar,
@@ -57,11 +61,13 @@ impl Barra {
         let mut barra = Self {
             entrada,
             buscador,
-            compartido,
+            compartido: compartido.clone(),
             tema: Tema::de(window.appearance()),
             problema: None,
             operaciones: Operaciones::default(),
             filtros: PanelDeFiltros::default(),
+            recientes: compartido.read(cx).historial.busquedas().to_vec(),
+            reciente: None,
             canal,
             lugar,
             guardado: lugar,
@@ -92,7 +98,12 @@ impl Barra {
                 }
             }),
             cx.observe_window_appearance(window, |barra, window, cx| barra.tema = tema::seguir(window, cx)),
-            cx.observe(compartido, |_, _, cx| cx.notify()),
+            cx.observe_in(compartido, window, |barra, compartido, window, cx| {
+                barra.recientes = compartido.read(cx).historial.busquedas().to_vec();
+                barra.reciente = barra.reciente.filter(|&i| i < barra.recientes.len());
+                barra.ajustar_alto(window);
+                cx.notify();
+            }),
             cx.subscribe(compartido, |barra, _, _: &IndiceAlDia, _| barra.buscador.repetir()),
         ]
     }
@@ -134,6 +145,10 @@ impl Barra {
             cx.stop_propagation();
             return;
         }
+        if self.tecla_de_recientes(golpe.key.as_str(), window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let pagina = self.buscador.busqueda.filas() as isize;
         match golpe.key.as_str() {
             "up" => self.buscador.mover(-1),
@@ -166,6 +181,7 @@ impl Barra {
     pub(crate) fn ver_todos(&mut self, window: &Window, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().to_string();
         let filtros = self.buscador.busqueda.filtros.clone();
+        self.anotar(&texto, cx);
         self.esconder(window);
         self.canal.mandar(Senal::VerTodos(Some((texto, filtros))));
     }
@@ -213,8 +229,63 @@ impl Barra {
         cx.notify();
     }
 
+    /// Sin nada escrito ni filtros, en lugar de resultados se ven las
+    /// búsquedas recientes.
+    pub(crate) fn mostrar_recientes(&self) -> bool {
+        !self.recientes.is_empty()
+            && self.buscador.busqueda.filtros.cuantos() == 0
+            && self.buscador.busqueda.texto().trim().is_empty()
+    }
+
+    /// Clic (o Enter) en una reciente: se vuelve a escribir y se busca.
+    pub(crate) fn buscar_reciente(&mut self, indice: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(texto) = self.recientes.get(indice).cloned() else { return };
+        self.entrada.update(cx, |entrada, cx| {
+            entrada.set_value(texto, window, cx);
+            entrada.focus(window, cx);
+        });
+        self.al_escribir(window, cx);
+    }
+
+    pub(crate) fn olvidar(&mut self, indice: usize, _: &mut Window, cx: &mut Context<Self>) {
+        self.compartido.update(cx, |c, cx| c.olvidar(indice, cx));
+    }
+
+    pub(crate) fn olvidar_todo(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.reciente = None;
+        self.compartido.update(cx, |c, cx| c.olvidar_todo(cx));
+    }
+
+    /// Flechas y Enter sobre las recientes. `false`: la tecla no era para ellas.
+    fn tecla_de_recientes(&mut self, tecla: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.mostrar_recientes() {
+            return false;
+        }
+        let ultima = self.recientes.len() - 1;
+        self.reciente = match (tecla, self.reciente) {
+            ("down", None) => Some(0),
+            ("down", Some(i)) => Some((i + 1).min(ultima)),
+            ("up", Some(0)) => None,
+            ("up", Some(i)) => Some(i - 1),
+            ("enter", Some(i)) => {
+                self.buscar_reciente(i, window, cx);
+                return true;
+            }
+            ("up", None) => None,
+            _ => return false,
+        };
+        cx.notify();
+        true
+    }
+
+    /// Anota en el historial lo que llevó a algo (abrir o «Ver todos»).
+    fn anotar(&self, texto: &str, cx: &mut Context<Self>) {
+        self.compartido.update(cx, |c, cx| c.recordar(texto, cx));
+    }
+
     fn al_escribir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().to_string();
+        self.reciente = None;
         self.problema = None;
         self.buscador.escribir(&texto);
         self.ajustar_alto(window);
@@ -224,6 +295,7 @@ impl Barra {
     fn mostrar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.compartido.update(cx, |c, _| c.reconectar_si_hace_falta());
         self.buscador.apagar_opciones();
+        self.reciente = None;
         self.probar_filtros_y_ancho();
         self.ajustar_alto(window);
         if let Some(nativa) = self.nativa {
@@ -250,7 +322,8 @@ impl Barra {
     /// Solo en desarrollo (ver `prueba`): filtros puestos y otro ancho.
     fn probar_filtros_y_ancho(&mut self) {
         if crate::prueba::filtros() {
-            self.filtros = PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes() };
+            self.filtros =
+                PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes(), ..Default::default() };
             self.buscador.filtrar(crate::prueba::poner_filtros);
         }
         if let Some(ancho) = crate::prueba::ancho() {
@@ -283,8 +356,12 @@ impl Barra {
             _ => (0, true),
         };
         let etiquetas = self.alto_de_etiquetas();
-        let mut alto =
-            (medidas::alto(filas, mensaje || self.problema.is_some()) + etiquetas).min(self.lugar.alto_maximo);
+        let cuerpo = if self.mostrar_recientes() && self.problema.is_none() {
+            medidas::alto(0, false) + recientes::alto(self.recientes.len())
+        } else {
+            medidas::alto(filas, mensaje || self.problema.is_some())
+        };
+        let mut alto = (cuerpo + etiquetas).min(self.lugar.alto_maximo);
         // El menú, los diálogos y el panel de filtros se dibujan dentro de la
         // barra: mientras estén abiertos, crece lo que haga falta para que se
         // vean enteros.
@@ -364,7 +441,9 @@ impl ConOperaciones for Barra {
         self.problema = Some(problema);
     }
 
-    fn al_abrir(&mut self, window: &mut Window, _: &mut Context<Self>) {
+    fn al_abrir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let texto = self.entrada.read(cx).value().to_string();
+        self.anotar(&texto, cx);
         self.esconder(window);
     }
 

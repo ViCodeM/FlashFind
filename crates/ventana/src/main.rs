@@ -17,6 +17,7 @@ mod conexion;
 mod escritorio;
 mod filtrado;
 mod formato;
+mod historial;
 mod lugar;
 mod operaciones;
 mod orden;

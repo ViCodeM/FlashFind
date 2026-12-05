@@ -39,3 +39,6 @@ windows-sys = { workspace = true, features = [
 
 [build-dependencies]
 flashfind-recursos.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -40,6 +40,16 @@ pub fn filtros_de_prueba() -> crate::busqueda::filtros::Filtros {
     f
 }
 
+/// En prueba el historial es otro (nunca el del usuario):
+/// `FLASHFIND_PRUEBA_HISTORIAL=factura;informe` o vacío.
+pub fn historial() -> Option<Vec<String>> {
+    if !sin_foco() {
+        return None;
+    }
+    let texto = std::env::var("FLASHFIND_PRUEBA_HISTORIAL").unwrap_or_default();
+    Some(texto.split(';').filter(|b| !b.is_empty()).map(str::to_string).collect())
+}
+
 /// `FLASHFIND_PRUEBA_ANCHO=520`: la barra abre con ese ancho (para ver
 /// cómo se acomoda angosta sin tener que estirarla con el ratón).
 pub fn ancho() -> Option<f32> {

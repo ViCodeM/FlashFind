@@ -9,6 +9,7 @@ pub mod medidas;
 pub mod menu;
 pub mod partes;
 pub mod pie;
+pub mod recientes;
 pub mod recursos;
 pub mod tabla;
 pub mod tema;

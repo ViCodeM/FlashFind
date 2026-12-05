@@ -90,7 +90,8 @@ impl Completa {
             _avisos: avisos,
         };
         if crate::prueba::filtros() {
-            completa.filtros = PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes() };
+            completa.filtros =
+                PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes(), ..Default::default() };
         }
         completa
     }
@@ -237,6 +238,12 @@ impl ConOperaciones for Completa {
 
     fn mostrar_problema(&mut self, problema: String) {
         self.problema = Some(problema);
+    }
+
+    /// Lo que llevó a abrir algo queda en las búsquedas recientes.
+    fn al_abrir(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let texto = self.entrada.read(cx).value().to_string();
+        self.compartido.update(cx, |c, cx| c.recordar(&texto, cx));
     }
 
     fn donde_menu_de_teclado(&self, window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {

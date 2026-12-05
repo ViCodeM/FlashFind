@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::medidas::{ALTO_CABEZA, ALTO_FILA};
 use super::tema::Tema;
-use super::{bordes, dialogo, fila, filtros, menu, partes, pie};
+use super::{bordes, dialogo, fila, filtros, menu, partes, pie, recientes};
 use crate::barra::Barra;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::sistema::iconos::Clave;
@@ -40,6 +40,8 @@ impl Render for Barra {
             )
             .child(self.cuerpo(cx))
             .child(pie::dibujar(self, ancho, cx))
+            // Desde todo el borde de arriba también se arrastra la barra.
+            .child(div().absolute().top_0().left_0().right_0().h(px(8.)).window_control_area(WindowControlArea::Drag))
             .child(bordes::dibujar(self, cx))
             .when(self.filtros.abierto, |raiz| raiz.child(filtros::panel(self, window, cx)))
             .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
@@ -114,6 +116,9 @@ impl Barra {
         let busqueda = &self.buscador.busqueda;
         if let Some((texto, color)) = partes::aviso_de(busqueda, self.problema.as_ref(), tema) {
             return partes::mensaje(texto, color, ALTO_FILA);
+        }
+        if self.mostrar_recientes() {
+            return recientes::dibujar(self, cx);
         }
         let Resultado::Filas { filas, .. } = busqueda.resultado() else { return div().into_any_element() };
         // Solo se dibujan las filas a la vista; la rueda del ratón y las

@@ -1,10 +1,10 @@
 //! Los iconos que usa FlashFind. GPUI Kit trae 101 de serie; los que faltan
-//! (filtro y la × de las etiquetas) se agregan aquí, solo esos, sin cargar
+//! (filtro, la × de las etiquetas y el reloj de las recientes) se agregan aquí, solo esos, sin cargar
 //! el catálogo completo.
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(Extra, [ListFilter, X]);
+gpui_kit::assets::icon_assets!(Extra, [ListFilter, RotateCcwClock, X]);
 
 /// Primero los iconos agregados; si no está, los de serie.
 pub struct Recursos;
@@ -34,7 +34,9 @@ mod pruebas {
 
     #[test]
     fn estan_los_iconos_que_se_usan() {
-        for icono in [IconName::ListFilter, IconName::X, IconName::EllipsisVertical, IconName::Search] {
+        for icono in
+            [IconName::ListFilter, IconName::RotateCcwClock, IconName::X, IconName::EllipsisVertical, IconName::Search]
+        {
             let ruta = icono.path();
             assert!(Recursos.load(&ruta).unwrap().is_some(), "falta {ruta}");
         }
