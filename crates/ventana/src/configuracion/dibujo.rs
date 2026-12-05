@@ -10,7 +10,9 @@ use gpui_kit::{
 };
 
 use super::{Configuracion, Seccion};
-use crate::ajustes::{Apariencia, CUANTAS};
+use gpui_kit::component::input::Input;
+
+use crate::ajustes::{Apariencia, CUANTAS, MAXIMO, RECOMENDADAS};
 use crate::vista::tema::Tema;
 
 impl Render for Configuracion {
@@ -108,8 +110,25 @@ impl Configuracion {
         let cuantas = CUANTAS.map(|n| {
             pastilla(n.to_string(), n == elegido.cuantas_recientes, tema)
                 .when(!elegido.guardar_historial, |b| b.opacity(0.5))
-                .on_click(cx.listener(move |c, _, _, cx| c.elegir_cuantas(n, cx)))
+                .on_click(cx.listener(move |c, _, window, cx| c.elegir_cuantas(n, window, cx)))
         });
+        let caja = div()
+            .w(px(64.))
+            .h(px(30.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .rounded(px(5.))
+            .border_1()
+            .border_color(if self.cuantas_mal { tema.error } else { tema.borde })
+            .bg(tema.pagina)
+            .text_size(px(13.))
+            .child(Input::new(&self.cuantas).appearance(false));
+        let ayuda = if self.cuantas_mal {
+            format!("Escribe un número de 1 a {MAXIMO}.")
+        } else {
+            format!("Recomendado: {RECOMENDADAS}. O escribe otro número, de 1 a {MAXIMO}.")
+        };
         let borrar = if guardadas == 0 {
             div().text_size(px(13.)).text_color(tema.tenue).child("No hay ninguna guardada").into_any_element()
         } else {
@@ -125,7 +144,7 @@ impl Configuracion {
                     .on_click(cx.listener(|c, _, _, cx| c.alternar_historial(cx))),
                 tema,
             ))
-            .child(fila("Cuántas guardar", "Las más viejas se van quitando.", grupo(cuantas), tema))
+            .child(fila("Cuántas guardar", ayuda, grupo(cuantas).child(caja), tema))
             .child(fila("Historial", format!("{guardadas} guardadas en este equipo."), borrar, tema))
             .child(fila(
                 "Al abrir la barra, apagar «Aa», «ab» y los filtros",

@@ -31,7 +31,24 @@ pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> AnyElement {
         .enumerate()
         .map(|(i, texto)| fila(i, texto.clone(), barra.reciente == Some(i), tema, cx))
         .collect();
-    div().flex_1().min_h_0().flex().flex_col().p(px(6.)).child(titulo).children(filas).into_any_element()
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .p(px(6.))
+        .child(titulo)
+        // Pueden ser hasta 100: las que no caben se ven bajando con la rueda.
+        .child(
+            div()
+                .id("lista-de-recientes")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&barra.lista_recientes)
+                .children(filas),
+        )
+        .into_any_element()
 }
 
 fn titulo(tema: Tema, cx: &mut Context<Barra>) -> AnyElement {

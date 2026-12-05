@@ -5,8 +5,16 @@
 
 use std::path::PathBuf;
 
-/// Cuántas búsquedas recientes se pueden guardar.
+/// Las cantidades de búsquedas recientes que se ofrecen con un botón;
+/// también se puede escribir cualquiera de 1 a `MAXIMO`.
 pub const CUANTAS: [usize; 3] = [5, 10, 20];
+pub const RECOMENDADAS: usize = 10;
+pub const MAXIMO: usize = crate::historial::MAXIMO;
+
+/// `Some(n)` si el texto es un número que se puede guardar (1 a `MAXIMO`).
+pub fn cuantas_de(texto: &str) -> Option<usize> {
+    texto.trim().parse().ok().filter(|n| (1..=MAXIMO).contains(n))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Apariencia {
@@ -46,7 +54,7 @@ impl gpui_kit::Global for Apariencia {}
 pub struct Elegido {
     pub apariencia: Apariencia,
     pub guardar_historial: bool,
-    /// Una de `CUANTAS`.
+    /// De 1 a `MAXIMO`.
     pub cuantas_recientes: usize,
     /// Al abrir la barra, «Aa», «ab» y los filtros vuelven a apagarse.
     pub apagar_al_abrir: bool,
@@ -57,7 +65,7 @@ impl Default for Elegido {
         Self {
             apariencia: Apariencia::SegunWindows,
             guardar_historial: true,
-            cuantas_recientes: 10,
+            cuantas_recientes: RECOMENDADAS,
             apagar_al_abrir: true,
         }
     }
@@ -90,7 +98,7 @@ impl Ajustes {
     pub fn cambiar(&mut self, cambio: impl FnOnce(&mut Elegido)) -> bool {
         let antes = self.elegido.clone();
         cambio(&mut self.elegido);
-        if !CUANTAS.contains(&self.elegido.cuantas_recientes) {
+        if !(1..=MAXIMO).contains(&self.elegido.cuantas_recientes) {
             self.elegido.cuantas_recientes = antes.cuantas_recientes;
         }
         if self.elegido == antes {
@@ -127,9 +135,7 @@ fn desde_texto(texto: &str) -> Elegido {
         match clave.trim() {
             "tema" => e.apariencia = Apariencia::de_clave(valor).unwrap_or(e.apariencia),
             "guardar_historial" => e.guardar_historial = de_si_no(valor).unwrap_or(e.guardar_historial),
-            "cuantas_recientes" => {
-                e.cuantas_recientes = valor.parse().ok().filter(|n| CUANTAS.contains(n)).unwrap_or(e.cuantas_recientes);
-            }
+            "cuantas_recientes" => e.cuantas_recientes = cuantas_de(valor).unwrap_or(e.cuantas_recientes),
             "apagar_al_abrir" => e.apagar_al_abrir = de_si_no(valor).unwrap_or(e.apagar_al_abrir),
             _ => {}
         }
@@ -178,17 +184,28 @@ mod pruebas {
 
     #[test]
     fn lo_que_no_se_entiende_queda_de_fabrica() {
-        let e = desde_texto("tema=morado\ncuantas_recientes=7\nguardar_historial=quiza\nbasura\notra=1\n");
+        let e = desde_texto("tema=morado\ncuantas_recientes=500\nguardar_historial=quiza\nbasura\notra=1\n");
         assert_eq!(e, Elegido::default());
     }
 
     #[test]
-    fn un_numero_que_no_se_ofrece_no_se_acepta() {
+    fn se_puede_escribir_de_uno_a_cien() {
+        assert_eq!(cuantas_de(" 7 "), Some(7));
+        assert_eq!(cuantas_de("100"), Some(100));
+        assert_eq!(cuantas_de("0"), None);
+        assert_eq!(cuantas_de("101"), None);
+        assert_eq!(cuantas_de("diez"), None);
+        assert_eq!(cuantas_de(""), None);
+    }
+
+    #[test]
+    fn un_numero_fuera_de_rango_no_se_acepta() {
         let mut a = Ajustes::en_memoria();
         assert!(!a.cambiar(|e| e.cuantas_recientes = 1000));
-        assert_eq!(a.elegido().cuantas_recientes, 10);
-        assert!(a.cambiar(|e| e.cuantas_recientes = 5));
-        assert!(!a.cambiar(|e| e.cuantas_recientes = 5), "igual que antes: no se guarda otra vez");
+        assert!(!a.cambiar(|e| e.cuantas_recientes = 0));
+        assert_eq!(a.elegido().cuantas_recientes, RECOMENDADAS);
+        assert!(a.cambiar(|e| e.cuantas_recientes = 37));
+        assert!(!a.cambiar(|e| e.cuantas_recientes = 37), "igual que antes: no se guarda otra vez");
     }
 
     #[test]

@@ -34,6 +34,8 @@ pub struct Barra {
     pub(crate) recientes: Vec<String>,
     /// La reciente marcada con las flechas, si hay.
     pub(crate) reciente: Option<usize>,
+    /// Para que la marcada con las flechas quede a la vista.
+    pub(crate) lista_recientes: gpui_kit::ScrollHandle,
     canal: Canal,
     /// Dónde está y de qué tamaño la dejó el usuario.
     lugar: Lugar,
@@ -68,6 +70,7 @@ impl Barra {
             filtros: PanelDeFiltros::default(),
             recientes: compartido.read(cx).historial.busquedas().to_vec(),
             reciente: None,
+            lista_recientes: gpui_kit::ScrollHandle::new(),
             canal,
             lugar,
             guardado: lugar,
@@ -278,6 +281,9 @@ impl Barra {
             ("up", None) => None,
             _ => return false,
         };
+        if let Some(i) = self.reciente {
+            self.lista_recientes.scroll_to_item(i);
+        }
         cx.notify();
         true
     }

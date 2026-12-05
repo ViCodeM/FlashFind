@@ -11,7 +11,10 @@ use gpui_kit::{
     WindowKind, WindowOptions, px, size,
 };
 
-use crate::ajustes::{Apariencia, Elegido};
+use gpui_kit::AppContext;
+use gpui_kit::component::input::{InputEvent, InputState};
+
+use crate::ajustes::{self, Apariencia, Elegido};
 use crate::compartido::{AjustesCambiados, Compartido};
 use crate::senal::{Canal, Senal};
 use crate::vista::tema::{self, Tema};
@@ -50,6 +53,10 @@ pub struct Configuracion {
     seccion: Seccion,
     compartido: Entity<Compartido>,
     canal: Canal,
+    /// Para escribir cuántas búsquedas recientes guardar.
+    cuantas: Entity<InputState>,
+    /// Lo escrito no es un número de 1 a 100.
+    cuantas_mal: bool,
     tema: Tema,
     foco: FocusHandle,
     _avisos: Vec<Subscription>,
@@ -71,7 +78,14 @@ impl Configuracion {
     pub fn nueva(compartido: Entity<Compartido>, canal: Canal, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let foco = cx.focus_handle();
         window.focus(&foco, cx);
+        let actuales = compartido.read(cx).ajustes.elegido().cuantas_recientes.to_string();
+        let cuantas = cx.new(|cx| InputState::new(window, cx).placeholder("1–100").default_value(actuales));
         let avisos = vec![
+            cx.subscribe_in(&cuantas, window, |c, _, evento: &InputEvent, _, cx| {
+                if matches!(evento, InputEvent::Change) {
+                    c.escribir_cuantas(cx);
+                }
+            }),
             cx.observe_window_appearance(window, |c, window, cx| c.tema = tema::seguir(window, cx)),
             cx.observe(&compartido, |_, _, cx| cx.notify()),
             cx.subscribe_in(&compartido, window, |c, _, _: &AjustesCambiados, window, cx| {
@@ -83,6 +97,8 @@ impl Configuracion {
             seccion: crate::prueba::configuracion().unwrap_or_default(),
             compartido,
             canal,
+            cuantas,
+            cuantas_mal: false,
             tema: tema::seguir(window, cx),
             foco,
             _avisos: avisos,
@@ -108,8 +124,25 @@ impl Configuracion {
         self.ajustar(|e| e.apariencia = apariencia, cx);
     }
 
-    fn elegir_cuantas(&mut self, cuantas: usize, cx: &mut Context<Self>) {
+    /// Un botón (5, 10 o 20): también queda escrito en la caja.
+    fn elegir_cuantas(&mut self, cuantas: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.cuantas_mal = false;
+        self.cuantas.update(cx, |caja, cx| caja.set_value(cuantas.to_string(), window, cx));
         self.ajustar(|e| e.cuantas_recientes = cuantas, cx);
+    }
+
+    /// Lo que se escribe en la caja vale al momento si es de 1 a 100; si
+    /// no, se avisa y queda lo anterior.
+    fn escribir_cuantas(&mut self, cx: &mut Context<Self>) {
+        let texto = self.cuantas.read(cx).value().to_string();
+        match ajustes::cuantas_de(&texto) {
+            Some(n) => {
+                self.cuantas_mal = false;
+                self.ajustar(|e| e.cuantas_recientes = n, cx);
+            }
+            None => self.cuantas_mal = !texto.trim().is_empty(),
+        }
+        cx.notify();
     }
 
     fn alternar_historial(&mut self, cx: &mut Context<Self>) {

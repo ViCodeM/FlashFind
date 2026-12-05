@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 /// Lo más que se puede elegir guardar.
-pub const MAXIMO: usize = 20;
+pub const MAXIMO: usize = 100;
 const DE_FABRICA: usize = 10;
 /// Una búsqueda más larga que esto no se anota (no es algo que se repita).
 const LARGO_MAXIMO: usize = 260;
