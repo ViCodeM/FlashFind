@@ -30,17 +30,24 @@ impl fmt::Display for Carga {
 
 pub fn cargar(constructor: &mut ConstructorIndice, destino: &str, tipo: TipoFuente) -> Result<Carga, ErrorFuente> {
     let letra = letra_de_unidad(destino);
+    let ruta = ruta_para_recorrer(destino, letra);
     match (tipo, letra) {
-        (TipoFuente::Recorrido, _) | (TipoFuente::Auto, None) => por_recorrido(constructor, destino, None),
+        (TipoFuente::Recorrido, _) | (TipoFuente::Auto, None) => por_recorrido(constructor, &ruta, None),
         (TipoFuente::Ntfs, Some(l)) => por_mft(constructor, l),
         (TipoFuente::Ntfs, None) => Err(ErrorFuente::NoSoportado(destino.into(), "la MFT solo se lee de una unidad entera, p. ej. C:".into())),
         (TipoFuente::Auto, Some(l)) => por_mft(constructor, l).or_else(|e| match e {
             ErrorFuente::SinPermiso(_) | ErrorFuente::NoSoportado(..) => {
-                por_recorrido(constructor, &format!("{l}:\\"), Some(format!("sin MFT: {e}")))
+                por_recorrido(constructor, &ruta, Some(format!("sin MFT: {e}")))
             }
             otro => Err(otro),
         }),
     }
+}
+
+/// En Windows `C:` es «la carpeta actual en C», no la raíz: una unidad se
+/// recorre siempre desde `C:\`.
+fn ruta_para_recorrer(destino: &str, letra: Option<char>) -> String {
+    letra.map_or_else(|| destino.to_string(), |l| format!("{l}:\\"))
 }
 
 /// `C`, `C:` o `C:\` → `C`. En Linux no hay unidades.
@@ -98,5 +105,12 @@ mod pruebas {
         assert_eq!(letra_de_unidad(r"E:\"), Some('E'));
         assert_eq!(letra_de_unidad(r"C:\Dev"), None);
         assert_eq!(letra_de_unidad("1:"), None);
+    }
+
+    #[test]
+    fn una_unidad_se_recorre_desde_su_raiz() {
+        assert_eq!(ruta_para_recorrer("C:", letra_de_unidad("C:")), r"C:\");
+        assert_eq!(ruta_para_recorrer("d", letra_de_unidad("d")), r"d:\");
+        assert_eq!(ruta_para_recorrer(r"C:\Dev", letra_de_unidad(r"C:\Dev")), r"C:\Dev");
     }
 }
