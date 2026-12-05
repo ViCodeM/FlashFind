@@ -5,6 +5,7 @@
 use flashfind_protocolo::Respuesta;
 use futures::channel::mpsc::UnboundedSender;
 
+use crate::combinacion::Combinacion;
 use crate::conexion::Novedad;
 use crate::sistema::iconos::{Clave, Pixeles};
 
@@ -16,6 +17,10 @@ pub enum Senal {
     Salir,
     /// Desde la bandeja: prender o apagar «Iniciar con Windows».
     AlternarInicio,
+    /// Desde la bandeja: abrir la ventanita «Cambiar atajo».
+    CambiarAtajo,
+    /// Desde esa ventanita: tomar este atajo (y soltar el anterior).
+    GuardarAtajo(Combinacion),
     /// Abrir la ventana completa (o traerla al frente) buscando ese texto;
     /// `None` la abre con lo que ya tenía.
     VerTodos(Option<String>),

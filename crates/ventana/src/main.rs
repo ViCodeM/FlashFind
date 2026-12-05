@@ -9,9 +9,12 @@
 
 mod barra;
 mod busqueda;
+mod cambio_de_atajo;
+mod combinacion;
 mod compartido;
 mod completa;
 mod conexion;
+mod escritorio;
 mod formato;
 mod lugar;
 mod operaciones;
@@ -30,9 +33,8 @@ use lugar::Lugar;
 use barra::Barra;
 use busqueda::trabajador::{self, Trabajador};
 use compartido::Compartido;
+use escritorio::Escritorio;
 use senal::{Canal, Destino, Senal};
-use sistema::atajo::{self, Atajo};
-use sistema::bandeja::{self, Bandeja};
 use sistema::iconos::Iconos;
 use sistema::unica::{self, Arranque, Unica};
 use ventanas::Ventanas;
@@ -71,34 +73,13 @@ fn ser_la_unica() -> Option<Option<Unica>> {
     }
 }
 
-/// Lo que llega desde Windows: otra copia que pide la barra, el atajo y el
-/// icono junto al reloj. Todo solo avisa por el canal.
-fn avisos_de_windows(canal: &Canal, unica: Option<&Unica>) -> Result<(Atajo, Bandeja), String> {
-    if let Some(unica) = unica {
-        let c = canal.clone();
-        unica.escuchar(move || c.mandar(Senal::Mostrar));
-    }
-    let c = canal.clone();
-    let atajo = Atajo::registrar(atajo::DE_FABRICA, move || c.mandar(Senal::Alternar))?;
-    let c = canal.clone();
-    let bandeja = Bandeja::crear(move |pedido| {
-        c.mandar(match pedido {
-            bandeja::Pedido::Abrir => Senal::Mostrar,
-            bandeja::Pedido::VerTodos => Senal::VerTodos(None),
-            bandeja::Pedido::AlternarInicio => Senal::AlternarInicio,
-            bandeja::Pedido::Salir => Senal::Salir,
-        })
-    })?;
-    Ok((atajo, bandeja))
-}
-
 fn arrancar(
     canal: Canal,
     mut recibir: UnboundedReceiver<Senal>,
     unica: Option<Unica>,
     cx: &mut App,
 ) -> Result<(), String> {
-    let (atajo, bandeja) = avisos_de_windows(&canal, unica.as_ref())?;
+    let mut escritorio = Escritorio::preparar(&canal, unica)?;
     let c = canal.clone();
     let contestar = move |n, r| c.mandar(Senal::Contestacion(Destino::Barra, n, r));
     let trabajador = Trabajador::lanzar(trabajador::al_servicio(), contestar)
@@ -111,6 +92,9 @@ fn arrancar(
     // Solo en desarrollo: con un texto de prueba la barra arranca a la vista.
     if let Some(texto) = prueba::texto() {
         canal.mandar(if prueba::completa() { Senal::VerTodos(Some(texto)) } else { Senal::Mostrar });
+        if prueba::atajo().is_some() {
+            canal.mandar(Senal::CambiarAtajo);
+        }
     }
     let compartido = cx.new(|_| Compartido::nuevo(iconos, canal.clone()));
     let c = canal.clone();
@@ -122,13 +106,9 @@ fn arrancar(
 
     let mut ventanas = Ventanas::nuevas(barra, compartido, canal);
     cx.spawn(async move |cx| {
-        // El atajo y la copia única viven mientras se atienda.
-        let _vivos = (atajo, unica);
+        // El atajo, el icono y la copia única viven mientras se atienda.
         while let Some(senal) = recibir.next().await {
-            match senal {
-                Senal::AlternarInicio => bandeja.alternar_inicio(),
-                otra => ventanas.atender(otra, cx),
-            }
+            escritorio.atender(senal, &mut ventanas, cx);
         }
     })
     .detach();

@@ -24,3 +24,12 @@ pub fn completa() -> bool {
 pub fn filtros() -> bool {
     completa() && std::env::var_os("FLASHFIND_PRUEBA_FILTROS").is_some()
 }
+
+/// `FLASHFIND_PRUEBA_ATAJO=Ctrl+Alt+F`: abre «Cambiar atajo» con esa
+/// combinación ya puesta, como si se hubiera pulsado.
+pub fn atajo() -> Option<crate::combinacion::Combinacion> {
+    if !sin_foco() {
+        return None;
+    }
+    std::env::var("FLASHFIND_PRUEBA_ATAJO").ok()?.parse().ok()
+}

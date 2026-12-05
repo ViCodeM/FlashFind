@@ -6,6 +6,8 @@ use gpui_kit::{AnyWindowHandle, AppContext, AsyncApp, Entity, WeakEntity};
 
 use crate::barra::Barra;
 use crate::busqueda::trabajador::{self, Trabajador};
+use crate::cambio_de_atajo::{self, CambioDeAtajo};
+use crate::combinacion::Combinacion;
 use crate::compartido::Compartido;
 use crate::completa::{self, Completa};
 use crate::senal::{Canal, Destino, Senal};
@@ -13,13 +15,14 @@ use crate::senal::{Canal, Destino, Senal};
 pub struct Ventanas {
     barra: (AnyWindowHandle, Entity<Barra>),
     completa: Option<(AnyWindowHandle, WeakEntity<Completa>)>,
+    atajo: Option<(AnyWindowHandle, WeakEntity<CambioDeAtajo>)>,
     compartido: Entity<Compartido>,
     canal: Canal,
 }
 
 impl Ventanas {
     pub fn nuevas(barra: (AnyWindowHandle, Entity<Barra>), compartido: Entity<Compartido>, canal: Canal) -> Self {
-        Self { barra, completa: None, compartido, canal }
+        Self { barra, completa: None, atajo: None, compartido, canal }
     }
 
     pub fn atender(&mut self, senal: Senal, cx: &mut AsyncApp) {
@@ -64,6 +67,35 @@ impl Ventanas {
             }
         }
         self.completa = self.abrir_completa(texto, cx);
+    }
+
+    /// Trae al frente «Cambiar atajo» (o la abre si no existe o se cerró).
+    pub fn cambiar_atajo(&mut self, actual: Option<Combinacion>, cx: &mut AsyncApp) {
+        if let Some((ventana, cambio)) = &self.atajo
+            && let Some(cambio) = cambio.upgrade()
+            && cx.update_window(*ventana, |_, window, cx| cambio.update(cx, |c, cx| c.al_frente(window, cx))).is_ok()
+        {
+            return;
+        }
+        let canal = self.canal.clone();
+        self.atajo = cx
+            .update(|cx| {
+                gpui_kit::open_window(cambio_de_atajo::opciones(cx), cx, |window, cx| {
+                    cx.new(|cx| CambioDeAtajo::nuevo(actual, canal, window, cx))
+                })
+            })
+            .ok()
+            .map(|(ventana, cambio)| (ventana, cambio.downgrade()));
+    }
+
+    /// Lo que pasó al intentar tomar el atajo nuevo, a la ventanita.
+    pub fn atajo_guardado(&self, resultado: Result<(), String>, cx: &mut AsyncApp) {
+        if let Some((ventana, cambio)) = &self.atajo
+            && let Some(cambio) = cambio.upgrade()
+        {
+            let _ = cx
+                .update_window(*ventana, |_, window, cx| cambio.update(cx, |c, cx| c.guardado(resultado, window, cx)));
+        }
     }
 
     fn abrir_completa(
