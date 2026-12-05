@@ -1,19 +1,24 @@
-//! Buscar desde la terminal: una vez o en un bucle que lee consultas.
+//! Buscar desde la terminal: una vez o en un bucle que lee consultas. No le
+//! importa si contesta el servicio o esta misma CLI.
 
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 use std::time::Instant;
 
 use chrono::Local;
-use flashfind_dominio::{ContextoTiempo, OpcionesBusqueda, leer_consulta};
-use flashfind_indexador::Indexador;
-use flashfind_motor::{Direccion, Indice, Orden, Peticion, buscar};
+use flashfind_dominio::OpcionesBusqueda;
+use flashfind_protocolo::{Direccion, Fila, Orden, Pregunta, Respuesta};
 
 use crate::formato;
 
-const FILAS: usize = 20;
+const FILAS: u32 = 20;
 const AYUDA: &str = "Escribe y pulsa Enter para buscar. Comandos: :orden relevancia|nombre|ruta|tamano|fecha, \
 :asc, :desc, :mayus, :palabra, :salir";
+
+/// Quien contesta las búsquedas.
+pub trait Buscador {
+    fn preguntar(&mut self, pregunta: &Pregunta) -> Result<Respuesta, String>;
+}
 
 struct Sesion {
     opciones: OpcionesBusqueda,
@@ -21,14 +26,41 @@ struct Sesion {
     direccion: Direccion,
 }
 
-pub fn buscar_una_vez(indice: &Indice, texto: &str, opciones: OpcionesBusqueda) -> ExitCode {
-    let sesion = Sesion { opciones, orden: Orden::Relevancia, direccion: Direccion::Ascendente };
-    if mostrar(indice, texto, &sesion) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+impl Sesion {
+    fn nueva(opciones: OpcionesBusqueda) -> Self {
+        Self { opciones, orden: Orden::Relevancia, direccion: Direccion::Ascendente }
+    }
+
+    fn pregunta(&self, texto: &str) -> Pregunta {
+        let ahora = Local::now();
+        Pregunta {
+            texto: texto.to_string(),
+            distinguir_mayusculas: self.opciones.distinguir_mayusculas,
+            palabra_completa: self.opciones.palabra_completa,
+            orden: self.orden,
+            direccion: self.direccion,
+            desde: 0,
+            cuantos: FILAS,
+            ahora: ahora.timestamp(),
+            desfase_seg: ahora.offset().local_minus_utc(),
+        }
+    }
+}
+
+pub fn buscar_una_vez(buscador: &mut dyn Buscador, texto: &str, opciones: OpcionesBusqueda) -> ExitCode {
+    match mostrar(buscador, texto, &Sesion::nueva(opciones)) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Cada búsqueda usa el índice vigente: lo creado o borrado ya aparece.
-pub fn modo_interactivo(indexador: &Indexador, opciones: OpcionesBusqueda) -> ExitCode {
-    let mut sesion = Sesion { opciones, orden: Orden::Relevancia, direccion: Direccion::Ascendente };
+pub fn modo_interactivo(buscador: &mut dyn Buscador, opciones: OpcionesBusqueda) -> ExitCode {
+    let mut sesion = Sesion::nueva(opciones);
     println!("{AYUDA}");
     let entrada = io::stdin();
     loop {
@@ -44,13 +76,24 @@ pub fn modo_interactivo(indexador: &Indexador, opciones: OpcionesBusqueda) -> Ex
                 return ExitCode::FAILURE;
             }
         }
-        let linea = linea.trim_end_matches(['\r', '\n']);
-        match linea.strip_prefix(':') {
-            Some("salir") => return ExitCode::SUCCESS,
-            Some(comando) => println!("{}", aplicar_comando(&mut sesion, comando)),
-            None => {
-                mostrar(&indexador.indice(), linea, &sesion);
-            }
+        if let Some(salida) = procesar(buscador, &mut sesion, linea.trim_end_matches(['\r', '\n'])) {
+            return salida;
+        }
+    }
+}
+
+/// Un comando o una búsqueda. Devuelve cómo salir, si hay que salir.
+fn procesar(buscador: &mut dyn Buscador, sesion: &mut Sesion, linea: &str) -> Option<ExitCode> {
+    match linea.strip_prefix(':') {
+        Some("salir") => Some(ExitCode::SUCCESS),
+        Some(comando) => {
+            println!("{}", aplicar_comando(sesion, comando));
+            None
+        }
+        None => {
+            let error = mostrar(buscador, linea, sesion).err()?;
+            eprintln!("{error}");
+            Some(ExitCode::FAILURE)
         }
     }
 }
@@ -94,42 +137,25 @@ fn alternar(valor: &mut bool, texto: &str) -> String {
     format!("{texto}: {}", if *valor { "sí" } else { "no" })
 }
 
-/// Busca e imprime. Devuelve `false` si la consulta tenía un error.
-fn mostrar(indice: &Indice, texto: &str, sesion: &Sesion) -> bool {
+/// Busca e imprime. `Ok(false)` si la consulta tenía un error; `Err` si ya
+/// no hay quien conteste.
+fn mostrar(buscador: &mut dyn Buscador, texto: &str, sesion: &Sesion) -> Result<bool, String> {
     let inicio = Instant::now();
-    let consulta = match leer_consulta(texto, contexto_tiempo()) {
-        Ok(c) => c,
-        Err(e) => return avisar_error(&e),
-    };
-    let peticion = Peticion {
-        consulta: &consulta,
-        opciones: sesion.opciones,
-        orden: sesion.orden,
-        direccion: sesion.direccion,
-        desde: 0,
-        cuantos: FILAS,
-    };
-    let resultados = match buscar(indice, &peticion) {
-        Ok(r) => r,
-        Err(e) => return avisar_error(&e),
+    let pagina = match buscador.preguntar(&sesion.pregunta(texto))? {
+        Respuesta::Pagina(pagina) => pagina,
+        Respuesta::ConsultaInvalida(motivo) => {
+            println!("Consulta no válida: {motivo}");
+            return Ok(false);
+        }
     };
     let tiempo = inicio.elapsed();
-    for &id in &resultados.ids {
-        let fila = indice.fila(id);
-        let tamano =
-            if fila.es_carpeta { format!("[{}]", formato::tamano(fila.tamano)) } else { formato::tamano(fila.tamano) };
-        println!("{:<40}  {:<60}  {:>12}  {}", fila.nombre, fila.carpeta, tamano, formato::fecha(fila.modificado));
-    }
-    println!("{} resultados en {}", formato::miles(resultados.total as u64), formato::duracion(tiempo));
-    true
+    pagina.filas.iter().for_each(imprimir);
+    println!("{} resultados en {}", formato::miles(pagina.total), formato::duracion(tiempo));
+    Ok(true)
 }
 
-fn avisar_error(error: &dyn std::fmt::Display) -> bool {
-    println!("Consulta no válida: {error}");
-    false
-}
-
-fn contexto_tiempo() -> ContextoTiempo {
-    let ahora = Local::now();
-    ContextoTiempo { ahora: ahora.timestamp(), desfase_seg: ahora.offset().local_minus_utc() }
+fn imprimir(fila: &Fila) {
+    let tamano =
+        if fila.es_carpeta { format!("[{}]", formato::tamano(fila.tamano)) } else { formato::tamano(fila.tamano) };
+    println!("{:<40}  {:<60}  {:>12}  {}", fila.nombre, fila.carpeta, tamano, formato::fecha(fila.modificado));
 }

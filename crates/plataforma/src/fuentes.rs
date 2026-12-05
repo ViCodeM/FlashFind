@@ -6,7 +6,17 @@ use std::sync::Arc;
 use flashfind_fuente_recorrido::FuenteRecorrido;
 use flashfind_indexador::{Candidata, Destino};
 
-use crate::argumentos::TipoFuente;
+/// Qué fuentes se prueban.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TipoFuente {
+    /// MFT si se puede (NTFS y administrador); si no, recorrido de carpetas.
+    #[default]
+    Auto,
+    /// Solo MFT de NTFS.
+    Ntfs,
+    /// Solo recorrido de carpetas.
+    Recorrido,
+}
 
 const MFT: &str = "MFT";
 const RECORRIDO: &str = "recorrido de carpetas";

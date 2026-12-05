@@ -7,6 +7,7 @@ mod almacen;
 mod armado;
 mod carga;
 mod guardian;
+mod respuestas;
 mod vigilancia;
 
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use flashfind_motor::{Catalogo, Indice, Lectura};
 
 pub use carga::{Candidata, Carga, Destino};
 pub use guardian::Resultado as ResultadoGuardar;
+pub use respuestas::responder;
 
 /// Lo que pasa mientras el servicio trabaja. La interfaz lo recibe al
 /// momento, sin preguntar.
@@ -111,6 +113,11 @@ impl Indexador {
     /// El índice más reciente. Se puede seguir usando aunque llegue otro.
     pub fn indice(&self) -> Arc<Indice> {
         Arc::clone(&self.publicado.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Contesta una búsqueda con el índice vigente.
+    pub fn responder(&self, pregunta: &flashfind_protocolo::Pregunta) -> flashfind_protocolo::Respuesta {
+        responder(&self.indice(), pregunta)
     }
 
     /// Guarda ya, si hay algo sin guardar (p. ej. al cerrar). Espera a que

@@ -1,0 +1,24 @@
+[package]
+name = "flashfind-servicio"
+description = "Servicio de FlashFind: indexa con permisos y contesta por una tubería local."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "flashfind-servicio"
+path = "src/main.rs"
+
+[dependencies]
+flashfind-dominio.workspace = true
+flashfind-indexador.workspace = true
+flashfind-plataforma.workspace = true
+flashfind-protocolo.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+
+[dev-dependencies]
+tempfile.workspace = true

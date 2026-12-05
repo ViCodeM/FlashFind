@@ -6,6 +6,9 @@ members = [
     "crates/fuente-recorrido",
     "crates/fuente-ntfs",
     "crates/indexador",
+    "crates/plataforma",
+    "crates/protocolo",
+    "crates/servicio",
     "crates/cli",
 ]
 
@@ -21,6 +24,8 @@ flashfind-motor = { path = "crates/motor" }
 flashfind-fuente-recorrido = { path = "crates/fuente-recorrido" }
 flashfind-fuente-ntfs = { path = "crates/fuente-ntfs" }
 flashfind-indexador = { path = "crates/indexador" }
+flashfind-plataforma = { path = "crates/plataforma" }
+flashfind-protocolo = { path = "crates/protocolo" }
 rayon = "1"
 regex = "1"
 memchr = "2"

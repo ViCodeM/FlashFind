@@ -1,0 +1,17 @@
+[package]
+name = "flashfind-protocolo"
+description = "Mensajes entre el servicio de FlashFind y quien busca (ventana o CLI), con topes de tamaño."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO"] }
+
+[dev-dependencies]
+tempfile.workspace = true

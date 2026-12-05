@@ -1,0 +1,17 @@
+[package]
+name = "flashfind-plataforma"
+description = "Lo que depende del sistema: qué unidades hay, con qué fuente se lee cada una y dónde se guardan las cosas."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+flashfind-dominio.workspace = true
+flashfind-fuente-recorrido.workspace = true
+flashfind-indexador.workspace = true
+flashfind-protocolo.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+flashfind-fuente-ntfs.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
