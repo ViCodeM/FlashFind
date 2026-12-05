@@ -8,7 +8,7 @@ use gpui_kit::{AppContext, Context, Entity, KeyDownEvent, Pixels, Point, Subscri
 use crate::busqueda::buscador::Buscador;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::busqueda::trabajador::Trabajador;
-use crate::compartido::{Compartido, IndiceAlDia};
+use crate::compartido::{AjustesCambiados, Compartido, IndiceAlDia};
 use crate::filtrado::{ConFiltros, PanelDeFiltros};
 use crate::lugar::Lugar;
 use crate::operaciones::{Accion, ConOperaciones, Operaciones};
@@ -105,6 +105,10 @@ impl Barra {
                 cx.notify();
             }),
             cx.subscribe(compartido, |barra, _, _: &IndiceAlDia, _| barra.buscador.repetir()),
+            cx.subscribe_in(compartido, window, |barra, _, _: &AjustesCambiados, window, cx| {
+                barra.tema = tema::seguir(window, cx);
+                cx.notify();
+            }),
         ]
     }
 
@@ -294,7 +298,9 @@ impl Barra {
 
     fn mostrar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.compartido.update(cx, |c, _| c.reconectar_si_hace_falta());
-        self.buscador.apagar_opciones();
+        if self.compartido.read(cx).ajustes.elegido().apagar_al_abrir {
+            self.buscador.apagar_opciones();
+        }
         self.reciente = None;
         self.probar_filtros_y_ancho();
         self.ajustar_alto(window);

@@ -18,9 +18,10 @@ use crate::busqueda::buscador::Buscador;
 use crate::busqueda::estado::ruta_de;
 use crate::busqueda::filtros::Filtros;
 use crate::busqueda::trabajador::Trabajador;
-use crate::compartido::{Compartido, IndiceAlDia};
+use crate::compartido::{AjustesCambiados, Compartido, IndiceAlDia};
 use crate::filtrado::{ConFiltros, PanelDeFiltros};
 use crate::operaciones::{Accion, ConOperaciones, Operaciones};
+use crate::senal::{Canal, Senal};
 use crate::sistema::iconos::Clave;
 use crate::sistema::ventana::Nativa;
 use crate::vista::medidas::{ALTO_ENCABEZADO, ALTO_FILA_TABLA};
@@ -33,6 +34,7 @@ pub struct Completa {
     pub(crate) entrada: Entity<InputState>,
     pub(crate) buscador: Buscador,
     pub(crate) compartido: Entity<Compartido>,
+    canal: Canal,
     pub(crate) tema: Tema,
     /// Por qué falló lo último que se intentó (abrir, carpeta…).
     pub(crate) problema: Option<String>,
@@ -61,6 +63,7 @@ impl Completa {
     pub fn nueva(
         trabajador: Trabajador,
         compartido: Entity<Compartido>,
+        canal: Canal,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -74,6 +77,10 @@ impl Completa {
             cx.observe_window_appearance(window, |completa, window, cx| completa.tema = tema::seguir(window, cx)),
             cx.observe(&compartido, |_, _, cx| cx.notify()),
             cx.subscribe(&compartido, |completa, _, _: &IndiceAlDia, _| completa.buscador.repetir()),
+            cx.subscribe_in(&compartido, window, |completa, _, _: &AjustesCambiados, window, cx| {
+                completa.tema = tema::seguir(window, cx);
+                cx.notify();
+            }),
         ];
         let mut buscador = Buscador::nuevo(trabajador);
         // Empieza ordenada por nombre: aquí se buscan listas, no el mejor resultado.
@@ -82,6 +89,7 @@ impl Completa {
             entrada,
             buscador,
             compartido,
+            canal,
             tema: tema::seguir(window, cx),
             problema: None,
             operaciones: Operaciones::default(),
@@ -151,6 +159,11 @@ impl Completa {
             self.ejecutar(Accion::Abrir, window, cx);
         }
         cx.notify();
+    }
+
+    /// El engrane: abre «Configuración».
+    pub(crate) fn configurar(&self) {
+        self.canal.mandar(Senal::Configuracion);
     }
 
     pub(crate) fn alternar(&mut self, mayusculas: bool, cx: &mut Context<Self>) {

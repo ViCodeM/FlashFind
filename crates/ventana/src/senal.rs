@@ -20,6 +20,8 @@ pub enum Senal {
     AlternarInicio,
     /// Desde la bandeja: abrir la ventanita «Cambiar atajo».
     CambiarAtajo,
+    /// Desde la bandeja o el engrane: abrir «Configuración».
+    Configuracion,
     /// Desde esa ventanita: tomar este atajo (y soltar el anterior).
     GuardarAtajo(Combinacion),
     /// Abrir la ventana completa (o traerla al frente) buscando ese texto

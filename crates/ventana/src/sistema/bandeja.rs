@@ -1,6 +1,6 @@
 //! El icono junto al reloj: lo único de FlashFind que se ve mientras la
 //! barra está escondida. Clic: abre la barra. Doble clic: la ventana
-//! completa. Clic derecho: Abrir, Ver todos,
+//! completa. Clic derecho: Abrir, Ver todos, Configuración,
 //! Iniciar con Windows (con palomita), Cambiar atajo y Salir.
 
 use std::sync::Arc;
@@ -15,6 +15,7 @@ pub enum Pedido {
     VerTodos,
     AlternarInicio,
     CambiarAtajo,
+    Configuracion,
     Salir,
 }
 
@@ -33,9 +34,12 @@ impl Bandeja {
         let ver_todos = MenuItem::new("Ver todos (ventana completa)", true, None);
         let inicio = CheckMenuItem::new("Iniciar con Windows", true, super::inicio::prendido(), None);
         let cambiar = MenuItem::new("Cambiar atajo…", true, None);
+        let configuracion = MenuItem::new("Configuración…", true, None);
         let salir = MenuItem::new("Salir", true, None);
         let raya = PredefinedMenuItem::separator();
-        menu.append_items(&[&abrir, &ver_todos, &raya, &inicio, &cambiar, &salir]).map_err(|e| e.to_string())?;
+        let raya2 = PredefinedMenuItem::separator();
+        menu.append_items(&[&abrir, &ver_todos, &raya, &inicio, &cambiar, &configuracion, &raya2, &salir])
+            .map_err(|e| e.to_string())?;
         let icono = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
@@ -49,6 +53,7 @@ impl Bandeja {
             (ver_todos.id().clone(), Pedido::VerTodos),
             (inicio.id().clone(), Pedido::AlternarInicio),
             (cambiar.id().clone(), Pedido::CambiarAtajo),
+            (configuracion.id().clone(), Pedido::Configuracion),
             (salir.id().clone(), Pedido::Salir),
         ];
         escuchar_clics(opciones, pedir);

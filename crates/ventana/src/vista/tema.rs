@@ -1,12 +1,19 @@
 //! Colores de la barra, claro y oscuro: los de Nucleo.VM. Sigue al tema
-//! de Windows.
+//! de Windows o al que se eligió en «Configuración».
 
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::{App, Rgba, Window, WindowAppearance, rgb, rgba};
 
-/// Toma el tema de Windows para esa ventana (y los controles lo siguen).
+use crate::ajustes::Apariencia;
+
+/// El tema que eligió el usuario en «Configuración» o, de fábrica, el de
+/// Windows para esa ventana (y los controles lo siguen).
 pub fn seguir(window: &mut Window, cx: &mut App) -> Tema {
-    let tema = Tema::de(window.appearance());
+    let tema = match cx.try_global::<Apariencia>().copied().unwrap_or_default() {
+        Apariencia::SegunWindows => Tema::de(window.appearance()),
+        Apariencia::Clara => Tema::claro(),
+        Apariencia::Oscura => Tema::oscuro(),
+    };
     let modo = if tema.oscuro { ThemeMode::Dark } else { ThemeMode::Light };
     Theme::change(modo, Some(window), cx);
     tema

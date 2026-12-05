@@ -40,11 +40,22 @@ impl Escritorio {
     /// Atiende lo suyo; lo demás se lo pasa a las ventanas.
     pub fn atender(&mut self, senal: Senal, ventanas: &mut Ventanas, cx: &mut AsyncApp) {
         match senal {
-            Senal::AlternarInicio => self.bandeja.alternar_inicio(),
+            Senal::AlternarInicio => {
+                self.bandeja.alternar_inicio();
+                self.publicar(ventanas, cx);
+            }
             Senal::CambiarAtajo => ventanas.cambiar_atajo(self.atajo.actual().cloned(), cx),
-            Senal::GuardarAtajo(nueva) => ventanas.atajo_guardado(self.guardar_atajo(nueva), cx),
+            Senal::GuardarAtajo(nueva) => {
+                ventanas.atajo_guardado(self.guardar_atajo(nueva), cx);
+                self.publicar(ventanas, cx);
+            }
             otra => ventanas.atender(otra, cx),
         }
+    }
+
+    /// Cuenta a las ventanas el atajo tomado y si arranca con Windows.
+    pub fn publicar(&self, ventanas: &Ventanas, cx: &mut AsyncApp) {
+        ventanas.escritorio_al_dia(self.atajo.actual().cloned(), crate::sistema::inicio::prendido(), cx);
     }
 }
 
@@ -79,6 +90,7 @@ fn senal_de(pedido: bandeja::Pedido) -> Senal {
         bandeja::Pedido::VerTodos => Senal::VerTodos(None),
         bandeja::Pedido::AlternarInicio => Senal::AlternarInicio,
         bandeja::Pedido::CambiarAtajo => Senal::CambiarAtajo,
+        bandeja::Pedido::Configuracion => Senal::Configuracion,
         bandeja::Pedido::Salir => Senal::Salir,
     }
 }

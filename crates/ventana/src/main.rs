@@ -7,6 +7,7 @@
 // Sin consola en la versión final: no debe aparecer ninguna ventana negra.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ajustes;
 mod barra;
 mod busqueda;
 mod cambio_de_atajo;
@@ -14,6 +15,7 @@ mod combinacion;
 mod compartido;
 mod completa;
 mod conexion;
+mod configuracion;
 mod escritorio;
 mod filtrado;
 mod formato;
@@ -125,8 +127,14 @@ fn arrancar(
         if prueba::atajo().is_some() {
             canal.mandar(Senal::CambiarAtajo);
         }
+        if prueba::configuracion().is_some() {
+            canal.mandar(Senal::Configuracion);
+        }
     }
     let compartido = cx.new(|_| Compartido::nuevo(iconos, canal.clone()));
+    // El tema elegido, antes de abrir cualquier ventana.
+    let apariencia = compartido.read(cx).ajustes.elegido().apariencia;
+    cx.set_global(apariencia);
     let c = canal.clone();
     let para_la_barra = compartido.clone();
     let barra = gpui_kit::open_window(opciones(lugar), cx, |window, cx| {
@@ -136,6 +144,7 @@ fn arrancar(
 
     let mut ventanas = Ventanas::nuevas(barra, compartido, canal);
     cx.spawn(async move |cx| {
+        escritorio.publicar(&ventanas, cx);
         // El atajo, el icono y la copia única viven mientras se atienda.
         while let Some(senal) = recibir.next().await {
             escritorio.atender(senal, &mut ventanas, cx);

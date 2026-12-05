@@ -11,19 +11,21 @@ use crate::cambio_de_atajo::{self, CambioDeAtajo};
 use crate::combinacion::Combinacion;
 use crate::compartido::Compartido;
 use crate::completa::{self, Completa};
+use crate::configuracion::{self, Configuracion};
 use crate::senal::{Canal, Destino, Senal};
 
 pub struct Ventanas {
     barra: (AnyWindowHandle, Entity<Barra>),
     completa: Option<(AnyWindowHandle, WeakEntity<Completa>)>,
     atajo: Option<(AnyWindowHandle, WeakEntity<CambioDeAtajo>)>,
+    configuracion: Option<(AnyWindowHandle, WeakEntity<Configuracion>)>,
     compartido: Entity<Compartido>,
     canal: Canal,
 }
 
 impl Ventanas {
     pub fn nuevas(barra: (AnyWindowHandle, Entity<Barra>), compartido: Entity<Compartido>, canal: Canal) -> Self {
-        Self { barra, completa: None, atajo: None, compartido, canal }
+        Self { barra, completa: None, atajo: None, configuracion: None, compartido, canal }
     }
 
     pub fn atender(&mut self, senal: Senal, cx: &mut AsyncApp) {
@@ -42,6 +44,7 @@ impl Ventanas {
                 }
             }
             Senal::VerTodos(texto) => self.ver_todos(texto, cx),
+            Senal::Configuracion => self.configurar(cx),
             otra => self.en_la_barra(cx, |b, window, cx| b.atender(otra, window, cx)),
         }
     }
@@ -89,6 +92,30 @@ impl Ventanas {
             .map(|(ventana, cambio)| (ventana, cambio.downgrade()));
     }
 
+    /// Trae al frente «Configuración» (o la abre si no existe o se cerró).
+    fn configurar(&mut self, cx: &mut AsyncApp) {
+        if let Some((ventana, config)) = &self.configuracion
+            && let Some(config) = config.upgrade()
+            && cx.update_window(*ventana, |_, window, cx| config.update(cx, |c, cx| c.al_frente(window, cx))).is_ok()
+        {
+            return;
+        }
+        let (compartido, canal) = (self.compartido.clone(), self.canal.clone());
+        self.configuracion = cx
+            .update(|cx| {
+                gpui_kit::open_window(configuracion::opciones(cx), cx, |window, cx| {
+                    cx.new(|cx| Configuracion::nueva(compartido, canal, window, cx))
+                })
+            })
+            .ok()
+            .map(|(ventana, config)| (ventana, config.downgrade()));
+    }
+
+    /// El atajo y «Iniciar con Windows», como quedaron, para «Configuración».
+    pub fn escritorio_al_dia(&self, atajo: Option<Combinacion>, inicio: bool, cx: &mut AsyncApp) {
+        self.compartido.update(cx, |c, cx| c.escritorio_al_dia(atajo, inicio, cx));
+    }
+
     /// Lo que pasó al intentar tomar el atajo nuevo, a la ventanita.
     pub fn atajo_guardado(&self, resultado: Result<(), String>, cx: &mut AsyncApp) {
         if let Some((ventana, cambio)) = &self.atajo
@@ -108,10 +135,11 @@ impl Ventanas {
         let contestar = move |n, r| canal.mandar(Senal::Contestacion(Destino::Completa, n, r));
         let trabajador = Trabajador::lanzar(trabajador::al_servicio(), contestar).ok()?;
         let compartido = self.compartido.clone();
+        let canal_de_completa = self.canal.clone();
         let (ventana, completa) = cx
             .update(|cx| {
                 gpui_kit::open_window(completa::opciones(cx), cx, |window, cx| {
-                    cx.new(|cx| Completa::nueva(trabajador, compartido, window, cx))
+                    cx.new(|cx| Completa::nueva(trabajador, compartido, canal_de_completa, window, cx))
                 })
             })
             .ok()?;

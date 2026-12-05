@@ -1,31 +1,43 @@
-//! Las búsquedas recientes: las 10 últimas que llevaron a algo (se abrió un
+//! Las búsquedas recientes: las últimas (10 de fábrica, se elige en
+//! «Configuración») que llevaron a algo (se abrió un
 //! resultado o se pidió «Ver todos»), sin repetir. No se anota cada letra que
 //! se escribe. Se guardan solo en este equipo, en
 //! `%APPDATA%\FlashFind\historial.txt`, una por línea, la más nueva arriba.
 
 use std::path::PathBuf;
 
-pub const MAXIMO: usize = 10;
+/// Lo más que se puede elegir guardar.
+pub const MAXIMO: usize = 20;
+const DE_FABRICA: usize = 10;
 /// Una búsqueda más larga que esto no se anota (no es algo que se repita).
 const LARGO_MAXIMO: usize = 260;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Historial {
     busquedas: Vec<String>,
+    /// Cuántas se guardan.
+    limite: usize,
     /// `None`: no se guarda (en las pruebas).
     archivo: Option<PathBuf>,
 }
 
+impl Default for Historial {
+    fn default() -> Self {
+        Self { busquedas: Vec::new(), limite: DE_FABRICA, archivo: None }
+    }
+}
+
 impl Historial {
     /// El de este usuario, o vacío si todavía no hay.
-    pub fn del_usuario() -> Self {
+    pub fn del_usuario(limite: usize) -> Self {
         let archivo = archivo();
-        let busquedas = archivo
+        let mut busquedas: Vec<String> = archivo
             .as_ref()
             .and_then(|a| std::fs::read_to_string(a).ok())
             .map(|texto| desde_texto(&texto))
             .unwrap_or_default();
-        Self { busquedas, archivo }
+        busquedas.truncate(limite);
+        Self { busquedas, limite, archivo }
     }
 
     /// Sin archivo: para las pruebas y las capturas.
@@ -53,8 +65,22 @@ impl Historial {
         let minusculas = texto.to_lowercase();
         self.busquedas.retain(|b| b.to_lowercase() != minusculas);
         self.busquedas.insert(0, texto.to_string());
-        self.busquedas.truncate(MAXIMO);
+        self.busquedas.truncate(self.limite);
         self.guardar();
+        true
+    }
+
+    /// Cuántas se guardan; si son menos que las que hay, se quitan las más viejas.
+    pub fn poner_limite(&mut self, limite: usize) -> bool {
+        let limite = limite.clamp(1, MAXIMO);
+        if limite == self.limite {
+            return false;
+        }
+        self.limite = limite;
+        if self.busquedas.len() > limite {
+            self.busquedas.truncate(limite);
+            self.guardar();
+        }
         true
     }
 
@@ -117,9 +143,25 @@ mod pruebas {
         for i in 0..15 {
             h.agregar(&format!("busqueda {i}"));
         }
-        assert_eq!(h.busquedas().len(), MAXIMO);
+        assert_eq!(h.busquedas().len(), DE_FABRICA);
         assert_eq!(h.busquedas()[0], "busqueda 14");
         assert_eq!(h.busquedas()[9], "busqueda 5");
+    }
+
+    #[test]
+    fn al_bajar_el_limite_se_van_las_mas_viejas() {
+        let mut h = Historial::default();
+        for i in 0..10 {
+            h.agregar(&format!("b{i}"));
+        }
+        assert!(h.poner_limite(5));
+        assert_eq!(h.busquedas(), ["b9", "b8", "b7", "b6", "b5"]);
+        assert!(h.poner_limite(20));
+        for i in 10..30 {
+            h.agregar(&format!("b{i}"));
+        }
+        assert_eq!(h.busquedas().len(), 20);
+        assert!(!h.poner_limite(20));
     }
 
     #[test]
@@ -152,7 +194,7 @@ mod pruebas {
     fn se_guarda_y_se_vuelve_a_leer() {
         let carpeta = tempfile::tempdir().unwrap();
         let archivo = carpeta.path().join("historial.txt");
-        let mut h = Historial { busquedas: Vec::new(), archivo: Some(archivo.clone()) };
+        let mut h = Historial { archivo: Some(archivo.clone()), ..Default::default() };
         h.agregar("informe");
         h.agregar("factura");
         let leido = desde_texto(&std::fs::read_to_string(&archivo).unwrap());

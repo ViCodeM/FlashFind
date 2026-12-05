@@ -46,6 +46,24 @@ impl Render for Completa {
     }
 }
 
+/// El botón de «Configuración», del alto del campo.
+fn engrane(tema: Tema) -> gpui_kit::Stateful<Div> {
+    div()
+        .id("configurar")
+        .flex_none()
+        .size(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .border_1()
+        .border_color(tema.borde)
+        .text_color(tema.tenue)
+        .cursor_pointer()
+        .hover(|b| b.bg(tema.seleccion).text_color(tema.texto))
+        .child(Icon::new(gpui_kit::assets::IconName::Settings).size(px(16.)))
+}
+
 impl Completa {
     /// El campo como los de Nucleo: tarjeta con borde; «Aa» y «ab» al lado.
     fn cabeza(&self, cx: &mut Context<Self>) -> Div {
@@ -91,6 +109,11 @@ impl Completa {
                     .on_click(cx.listener(|c, _, _, cx| c.alternar(false, cx))),
             )
             .child(filtros::boton(self, cx))
+            .child(
+                engrane(tema)
+                    .tooltip(crate::vista::letrero::de("Configuración", tema))
+                    .on_click(cx.listener(|c, _, _, _| c.configurar())),
+            )
     }
 
     /// La tarjeta con los encabezados y la lista (o un aviso).

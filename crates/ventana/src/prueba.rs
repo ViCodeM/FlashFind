@@ -59,6 +59,15 @@ pub fn ancho() -> Option<f32> {
     std::env::var("FLASHFIND_PRUEBA_ANCHO").ok()?.parse().ok()
 }
 
+/// `FLASHFIND_PRUEBA_CONFIGURACION=busqueda`: abre «Configuración» en esa
+/// sección (`general`, `busqueda` o `acerca`).
+pub fn configuracion() -> Option<crate::configuracion::Seccion> {
+    if !sin_foco() {
+        return None;
+    }
+    crate::configuracion::Seccion::de_clave(&std::env::var("FLASHFIND_PRUEBA_CONFIGURACION").ok()?)
+}
+
 /// `FLASHFIND_PRUEBA_ATAJO=Ctrl+Alt+F`: abre «Cambiar atajo» con esa
 /// combinación ya puesta, como si se hubiera pulsado.
 pub fn atajo() -> Option<crate::combinacion::Combinacion> {
