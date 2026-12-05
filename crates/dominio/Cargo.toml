@@ -1,0 +1,10 @@
+[package]
+name = "flashfind-dominio"
+description = "Entidades, lector de consultas y puertos de FlashFind. Sin E/S."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "flashfind-fuente-ntfs"
+description = "Fuente de FlashFind que lee la MFT de un volumen NTFS directamente."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+flashfind-dominio.workspace = true
+rayon.workspace = true

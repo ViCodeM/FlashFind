@@ -1,0 +1,21 @@
+[package]
+name = "flashfind-cli"
+description = "Línea de comandos de FlashFind para indexar, buscar y medir."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "flashfind"
+path = "src/main.rs"
+
+[dependencies]
+flashfind-dominio.workspace = true
+flashfind-motor.workspace = true
+flashfind-fuente-recorrido.workspace = true
+clap = { version = "4", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+flashfind-fuente-ntfs.workspace = true
