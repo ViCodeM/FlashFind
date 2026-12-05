@@ -1,0 +1,8 @@
+//! Lo que se le pide a Windows: mostrar y esconder la barra, los iconos de
+//! los archivos, abrir algo, el atajo global y el icono junto al reloj.
+
+pub mod acciones;
+pub mod atajo;
+pub mod bandeja;
+pub mod iconos;
+pub mod ventana;

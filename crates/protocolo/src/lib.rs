@@ -7,6 +7,7 @@
 //! - [`TipoConexion::Consultas`]: el cliente manda [`Pregunta`] y recibe [`Respuesta`];
 //! - [`TipoConexion::Avisos`]: el servicio empuja un [`Aviso`] cada vez que algo cambia.
 
+pub mod cliente;
 mod marco;
 #[cfg(windows)]
 pub mod seguridad;

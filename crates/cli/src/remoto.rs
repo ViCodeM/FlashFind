@@ -1,45 +1,28 @@
 //! Buscar a través del servicio: la CLI no necesita administrador ni lee
 //! el disco; pregunta por la tubería y recibe los cambios al momento.
 
-use std::fs::File;
 use std::io;
 
-use flashfind_protocolo::{
-    Aviso, Bienvenida, Pregunta, Respuesta, TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO, TUBERIA, TipoConexion, enviar,
-    recibir, saludar,
-};
+use flashfind_protocolo::cliente::{Avisos, Consultas};
+use flashfind_protocolo::{Aviso, Bienvenida, Pregunta, Respuesta};
 
 use crate::consola::Buscador;
 use crate::formato;
 
 pub struct Remoto {
-    conexion: File,
+    consultas: Consultas,
 }
 
 impl Buscador for Remoto {
     fn preguntar(&mut self, pregunta: &Pregunta) -> Result<Respuesta, String> {
-        enviar(&mut self.conexion, pregunta, TOPE_DEL_CLIENTE).map_err(perdido)?;
-        recibir(&mut self.conexion, TOPE_DEL_SERVICIO).map_err(perdido)
+        self.consultas.preguntar(pregunta).map_err(|e| format!("Se perdió la conexión con el servicio: {e}"))
     }
-}
-
-fn perdido(error: io::Error) -> String {
-    format!("Se perdió la conexión con el servicio: {error}")
 }
 
 /// Conecta con el servicio. `NotFound` si no está corriendo.
 pub fn conectar() -> io::Result<(Remoto, Bienvenida)> {
-    let mut conexion = abrir()?;
-    let bienvenida = saludar(&mut conexion, TipoConexion::Consultas)?;
-    Ok((Remoto { conexion }, bienvenida))
-}
-
-/// Solo se le cree a una tubería que haya creado el sistema.
-fn abrir() -> io::Result<File> {
-    #[cfg(windows)]
-    return flashfind_protocolo::tuberia::conectar(TUBERIA, true);
-    #[cfg(not(windows))]
-    Err(io::Error::new(io::ErrorKind::NotFound, format!("{TUBERIA}: el servicio de Linux llega en la Fase 4")))
+    let (consultas, bienvenida) = Consultas::conectar()?;
+    Ok((Remoto { consultas }, bienvenida))
 }
 
 /// Muestra cada cambio en cuanto el servicio lo empuja.
@@ -56,10 +39,9 @@ pub fn avisar_en_segundo_plano() {
 }
 
 fn escuchar_avisos() -> io::Result<()> {
-    let mut conexion = abrir()?;
-    saludar(&mut conexion, TipoConexion::Avisos)?;
+    let (mut avisos, _) = Avisos::conectar()?;
     loop {
-        mostrar_aviso(&recibir(&mut conexion, TOPE_DEL_SERVICIO)?);
+        mostrar_aviso(&avisos.siguiente()?);
     }
 }
 
