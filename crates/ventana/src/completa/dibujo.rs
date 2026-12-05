@@ -81,10 +81,12 @@ impl Completa {
             )
             .child(
                 partes::opcion("Aa", busqueda.distinguir_mayusculas, tema)
+                    .tooltip(crate::vista::letrero::de("Distinguir mayúsculas y minúsculas", tema))
                     .on_click(cx.listener(|c, _, _, cx| c.alternar(true, cx))),
             )
             .child(
                 partes::opcion("ab", busqueda.palabra_completa, tema)
+                    .tooltip(crate::vista::letrero::de("Buscar solo la palabra completa", tema))
                     .underline()
                     .on_click(cx.listener(|c, _, _, cx| c.alternar(false, cx))),
             )

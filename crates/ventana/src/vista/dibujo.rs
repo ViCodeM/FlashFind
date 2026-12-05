@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::medidas::{ALTO_CABEZA, ALTO_FILA};
 use super::tema::Tema;
-use super::{bordes, dialogo, fila, filtros, menu, partes, pie, recientes};
+use super::{bordes, dialogo, fila, filtros, letrero, menu, partes, pie, recientes};
 use crate::barra::Barra;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::sistema::iconos::Clave;
@@ -99,16 +99,22 @@ impl Barra {
             .child(div().w(px(1.)).h(px(22.)).bg(self.tema.separador))
             .child(
                 partes::opcion("Aa", busqueda.distinguir_mayusculas, self.tema)
+                    .tooltip(letrero::de("Distinguir mayúsculas y minúsculas", self.tema))
                     .on_click(cx.listener(|barra, _, _, cx| barra.alternar(true, cx))),
             )
             .child(
                 partes::opcion("ab", busqueda.palabra_completa, self.tema)
+                    .tooltip(letrero::de("Buscar solo la palabra completa", self.tema))
                     .underline()
                     .on_click(cx.listener(|barra, _, _, cx| barra.alternar(false, cx))),
             )
             .child(filtros::boton(self, cx).flex_none())
             .child(div().w(px(1.)).h(px(22.)).bg(self.tema.separador))
-            .child(cerrar(self.tema).on_click(cx.listener(|barra, _, window, cx| barra.cerrar(window, cx))))
+            .child(
+                cerrar(self.tema)
+                    .tooltip(letrero::de("Cerrar (Esc)", self.tema))
+                    .on_click(cx.listener(|barra, _, window, cx| barra.cerrar(window, cx))),
+            )
     }
 
     fn cuerpo(&mut self, cx: &mut Context<Self>) -> AnyElement {
