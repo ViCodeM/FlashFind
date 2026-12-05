@@ -5,5 +5,7 @@ pub mod acciones;
 pub mod atajo;
 pub mod bandeja;
 pub mod iconos;
+pub mod inicio;
+pub mod unica;
 pub mod unidades;
 pub mod ventana;

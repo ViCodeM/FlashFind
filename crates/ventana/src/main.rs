@@ -34,22 +34,50 @@ use senal::{Canal, Destino, Senal};
 use sistema::atajo::{self, Atajo};
 use sistema::bandeja::{self, Bandeja};
 use sistema::iconos::Iconos;
+use sistema::unica::{self, Arranque, Unica};
 use ventanas::Ventanas;
 use vista::medidas;
 
 fn main() {
+    let Some(unica) = ser_la_unica() else { return };
     let (enviar, recibir) = futures::channel::mpsc::unbounded();
     let canal = Canal::nuevo(enviar);
     gpui_kit::application().with_assets(vista::recursos::Recursos).run(move |cx| {
         gpui_kit::init(cx);
-        if let Err(motivo) = arrancar(canal, recibir, cx) {
+        if let Err(motivo) = arrancar(canal, recibir, unica, cx) {
             eprintln!("FlashFind no pudo arrancar: {motivo}");
             cx.quit();
         }
     });
 }
 
-fn arrancar(canal: Canal, mut recibir: UnboundedReceiver<Senal>, cx: &mut App) -> Result<(), String> {
+/// Si ya hay un FlashFind abierto, le pide que muestre la barra y esta copia
+/// no sigue. En prueba no se mira: nunca se despierta la copia real.
+fn ser_la_unica() -> Option<Option<Unica>> {
+    if prueba::sin_foco() {
+        return Some(None);
+    }
+    match unica::tomar(unica::NOMBRE) {
+        Ok(Arranque::Primera(unica)) => Some(Some(unica)),
+        Ok(Arranque::YaAbierta) => {
+            unica::pedir_que_se_muestre(unica::NOMBRE);
+            None
+        }
+        // Sin poder comprobarlo, mejor abrir que quedarse sin FlashFind.
+        Err(motivo) => {
+            eprintln!("{motivo}");
+            Some(None)
+        }
+    }
+}
+
+/// Lo que llega desde Windows: otra copia que pide la barra, el atajo y el
+/// icono junto al reloj. Todo solo avisa por el canal.
+fn avisos_de_windows(canal: &Canal, unica: Option<&Unica>) -> Result<(Atajo, Bandeja), String> {
+    if let Some(unica) = unica {
+        let c = canal.clone();
+        unica.escuchar(move || c.mandar(Senal::Mostrar));
+    }
     let c = canal.clone();
     let atajo = Atajo::registrar(atajo::DE_FABRICA, move || c.mandar(Senal::Alternar))?;
     let c = canal.clone();
@@ -57,9 +85,20 @@ fn arrancar(canal: Canal, mut recibir: UnboundedReceiver<Senal>, cx: &mut App) -
         c.mandar(match pedido {
             bandeja::Pedido::Abrir => Senal::Mostrar,
             bandeja::Pedido::VerTodos => Senal::VerTodos(None),
+            bandeja::Pedido::AlternarInicio => Senal::AlternarInicio,
             bandeja::Pedido::Salir => Senal::Salir,
         })
     })?;
+    Ok((atajo, bandeja))
+}
+
+fn arrancar(
+    canal: Canal,
+    mut recibir: UnboundedReceiver<Senal>,
+    unica: Option<Unica>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let (atajo, bandeja) = avisos_de_windows(&canal, unica.as_ref())?;
     let c = canal.clone();
     let contestar = move |n, r| c.mandar(Senal::Contestacion(Destino::Barra, n, r));
     let trabajador = Trabajador::lanzar(trabajador::al_servicio(), contestar)
@@ -83,10 +122,13 @@ fn arrancar(canal: Canal, mut recibir: UnboundedReceiver<Senal>, cx: &mut App) -
 
     let mut ventanas = Ventanas::nuevas(barra, compartido, canal);
     cx.spawn(async move |cx| {
-        // El atajo y el icono viven mientras se atienda.
-        let _vivos = (atajo, bandeja);
+        // El atajo y la copia única viven mientras se atienda.
+        let _vivos = (atajo, unica);
         while let Some(senal) = recibir.next().await {
-            ventanas.atender(senal, cx);
+            match senal {
+                Senal::AlternarInicio => bandeja.alternar_inicio(),
+                otra => ventanas.atender(otra, cx),
+            }
         }
     })
     .detach();

@@ -14,6 +14,8 @@ pub enum Senal {
     /// Desde la bandeja: mostrarla siempre.
     Mostrar,
     Salir,
+    /// Desde la bandeja: prender o apagar «Iniciar con Windows».
+    AlternarInicio,
     /// Abrir la ventana completa (o traerla al frente) buscando ese texto;
     /// `None` la abre con lo que ya tenía.
     VerTodos(Option<String>),
