@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- FlashFind redibujado para 16, 20 y 24 px: fondo a todo lo ancho, aro y rayo más gruesos. -->
+  <rect x="0" y="0" width="16" height="16" rx="3.5" fill="#1F2430"/>
+  <circle cx="6.9" cy="6.9" r="4" fill="none" stroke="#FFC83D" stroke-width="1.9"/>
+  <path d="M9.9 9.9 13.4 13.4" stroke="#FFC83D" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M7.7 4.3 5.3 7.4h1.6L6.2 9.6 8.7 6.3H7.1L7.9 4.3z" fill="#FFFFFF"/>
+</svg>

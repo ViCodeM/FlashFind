@@ -1,0 +1,13 @@
+[package]
+name = "hacer-icono"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Genera recursos/icono/flashfind.ico a partir de los SVG. Se corre a mano cuando cambia el dibujo."
+
+# Fuera del workspace: no es parte del programa.
+[workspace]
+
+[dependencies]
+ico = "0.6"
+resvg = "0.50"

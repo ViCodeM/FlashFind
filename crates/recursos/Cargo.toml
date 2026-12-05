@@ -1,0 +1,11 @@
+[package]
+name = "flashfind-recursos"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+description = "Para los build.rs: mete en cada .exe de Windows el icono y los datos del programa."
+
+[dependencies]
+winresource = "0.1"

@@ -17,3 +17,6 @@ flashfind-plataforma.workspace = true
 flashfind-protocolo.workspace = true
 clap = { version = "4", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[build-dependencies]
+flashfind-recursos.workspace = true

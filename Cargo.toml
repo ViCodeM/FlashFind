@@ -10,7 +10,10 @@ members = [
     "crates/protocolo",
     "crates/servicio",
     "crates/cli",
+    "crates/recursos",
 ]
+# Herramientas que se corren a mano; no son parte del programa.
+exclude = ["herramientas"]
 
 [workspace.package]
 version = "0.1.0"
@@ -26,6 +29,7 @@ flashfind-fuente-ntfs = { path = "crates/fuente-ntfs" }
 flashfind-indexador = { path = "crates/indexador" }
 flashfind-plataforma = { path = "crates/plataforma" }
 flashfind-protocolo = { path = "crates/protocolo" }
+flashfind-recursos = { path = "crates/recursos" }
 rayon = "1"
 regex = "1"
 memchr = "2"

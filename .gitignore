@@ -1,2 +1,4 @@
 /target
+/herramientas/*/target
+/herramientas/*/Cargo.lock
 *.ffidx
