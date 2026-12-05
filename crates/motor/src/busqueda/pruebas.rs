@@ -1,33 +1,23 @@
-use flashfind_dominio::{
-    ContextoTiempo, EntradaNueva, ErrorConsulta, ErrorFuente, FuenteVolumen, OpcionesBusqueda, leer_consulta,
-};
+use flashfind_dominio::{Cambio, ContextoTiempo, EntradaNueva, ErrorConsulta, OpcionesBusqueda, leer_consulta};
 
 use super::*;
-use crate::ConstructorIndice;
-
-struct FuenteFija(Vec<EntradaNueva>);
-
-impl FuenteVolumen for FuenteFija {
-    fn raiz(&self) -> &str {
-        "C:"
-    }
-    fn clave_raiz(&self) -> u64 {
-        0
-    }
-    fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
-        self.0.iter().cloned().for_each(destino);
-        Ok(())
-    }
-}
+use crate::Catalogo;
 
 const DIA: i64 = 86_400;
 
 fn e(clave: u64, padre: u64, nombre: &str, carpeta: bool, tamano: u64, dia: i64) -> EntradaNueva {
-    EntradaNueva { clave, clave_padre: padre, nombre: nombre.into(), es_carpeta: carpeta, tamano, modificado: dia * DIA }
+    EntradaNueva {
+        clave,
+        clave_padre: padre,
+        nombre: nombre.into(),
+        es_carpeta: carpeta,
+        tamano,
+        modificado: dia * DIA,
+    }
 }
 
 fn indice() -> Indice {
-    let fuente = FuenteFija(vec![
+    let entradas = [
         e(1, 0, "Dev", true, 0, 1),
         e(2, 1, "FlashFind", true, 0, 1),
         e(3, 2, "informe.pdf", false, 2_000_000, 10),
@@ -37,10 +27,11 @@ fn indice() -> Indice {
         e(7, 6, "playa.JPG", false, 5_000_000, 20),
         e(8, 6, "mi informe.png", false, 900, 21),
         e(9, 0, "Año Nuevo.txt", false, 1, 22),
-    ]);
-    let mut c = ConstructorIndice::nuevo('\\');
-    c.cargar(&fuente).unwrap();
-    c.finalizar()
+    ];
+    let mut c = Catalogo::nuevo('\\');
+    let v = c.abrir_volumen("C:", 0);
+    entradas.into_iter().for_each(|x| c.aplicar(v, Cambio::Poner(x)));
+    c.armar()
 }
 
 fn nombres(indice: &Indice, texto: &str, orden: Orden, direccion: Direccion) -> Vec<String> {
@@ -64,10 +55,7 @@ fn por_relevancia(texto: &str) -> Vec<String> {
 
 #[test]
 fn relevancia_pone_primero_lo_exacto() {
-    assert_eq!(
-        por_relevancia("informe"),
-        ["informe.pdf", "Informe Final.docx", "mi informe.png", "preinforme.txt"]
-    );
+    assert_eq!(por_relevancia("informe"), ["informe.pdf", "Informe Final.docx", "mi informe.png", "preinforme.txt"]);
 }
 
 #[test]
@@ -131,8 +119,14 @@ fn distinguir_mayusculas_y_palabra_completa() {
     let ix = indice();
     let consulta = leer_consulta("Informe", ContextoTiempo { ahora: 0, desfase_seg: 0 }).unwrap();
     let opciones = OpcionesBusqueda { distinguir_mayusculas: true, palabra_completa: true };
-    let peticion =
-        Peticion { consulta: &consulta, opciones, orden: Orden::Nombre, direccion: Direccion::Ascendente, desde: 0, cuantos: 10 };
+    let peticion = Peticion {
+        consulta: &consulta,
+        opciones,
+        orden: Orden::Nombre,
+        direccion: Direccion::Ascendente,
+        desde: 0,
+        cuantos: 10,
+    };
     let r = buscar(&ix, &peticion).unwrap();
     let nombres: Vec<&str> = r.ids.iter().map(|&id| ix.fila(id).nombre).collect();
     assert_eq!(nombres, ["Informe Final.docx"]);

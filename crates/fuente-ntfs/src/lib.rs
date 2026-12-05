@@ -10,10 +10,15 @@
 mod arranque;
 mod bytes;
 mod corridas;
+mod diario;
 mod ensamblador;
 mod registro;
 #[cfg(windows)]
+mod vigilante;
+#[cfg(windows)]
 mod volumen;
+#[cfg(windows)]
+mod win32;
 
 #[cfg(windows)]
 pub use volumen::FuenteNtfs;

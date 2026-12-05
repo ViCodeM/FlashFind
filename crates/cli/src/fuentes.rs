@@ -1,47 +1,33 @@
-//! Elige la fuente para cada destino: es el único lugar que conoce las
-//! implementaciones concretas.
+//! Decide con qué fuentes se lee cada destino: es el único lugar que conoce
+//! las implementaciones concretas.
 
-use std::fmt;
-use std::time::Instant;
+use std::sync::Arc;
 
-use flashfind_dominio::{ErrorFuente, FuenteVolumen};
 use flashfind_fuente_recorrido::FuenteRecorrido;
-use flashfind_motor::ConstructorIndice;
+use flashfind_indexador::{Candidata, Destino};
 
 use crate::argumentos::TipoFuente;
-use crate::formato;
 
-pub struct Carga {
-    fuente: &'static str,
-    entradas: usize,
-    segundos: std::time::Duration,
-    aviso: Option<String>,
+const MFT: &str = "MFT";
+const RECORRIDO: &str = "recorrido de carpetas";
+
+/// Las fuentes que se prueban, en orden, para un destino.
+pub fn destino(nombre: &str, tipo: TipoFuente) -> Destino {
+    let letra = letra_de_unidad(nombre);
+    let mut candidatas = Vec::new();
+    if let (TipoFuente::Auto | TipoFuente::Ntfs, Some(l)) = (tipo, letra) {
+        candidatas.extend(por_mft(l));
+    }
+    if tipo != TipoFuente::Ntfs {
+        let fuente = Arc::new(FuenteRecorrido::nueva(ruta_para_recorrer(nombre, letra)));
+        candidatas.push(Candidata { tipo: RECORRIDO, fuente });
+    }
+    Destino { nombre: nombre.to_string(), candidatas }
 }
 
-impl fmt::Display for Carga {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} entradas por {} en {}", formato::miles(self.entradas as u64), self.fuente, formato::duracion(self.segundos))?;
-        if let Some(aviso) = &self.aviso {
-            write!(f, " ({aviso})")?;
-        }
-        Ok(())
-    }
-}
-
-pub fn cargar(constructor: &mut ConstructorIndice, destino: &str, tipo: TipoFuente) -> Result<Carga, ErrorFuente> {
-    let letra = letra_de_unidad(destino);
-    let ruta = ruta_para_recorrer(destino, letra);
-    match (tipo, letra) {
-        (TipoFuente::Recorrido, _) | (TipoFuente::Auto, None) => por_recorrido(constructor, &ruta, None),
-        (TipoFuente::Ntfs, Some(l)) => por_mft(constructor, l),
-        (TipoFuente::Ntfs, None) => Err(ErrorFuente::NoSoportado(destino.into(), "la MFT solo se lee de una unidad entera, p. ej. C:".into())),
-        (TipoFuente::Auto, Some(l)) => por_mft(constructor, l).or_else(|e| match e {
-            ErrorFuente::SinPermiso(_) | ErrorFuente::NoSoportado(..) => {
-                por_recorrido(constructor, &ruta, Some(format!("sin MFT: {e}")))
-            }
-            otro => Err(otro),
-        }),
-    }
+/// Sin destinos pedidos: todas las unidades locales, como hace Everything.
+pub fn todas_las_unidades() -> Vec<String> {
+    crate::unidades::locales()
 }
 
 /// En Windows `C:` es «la carpeta actual en C», no la raíz: una unidad se
@@ -62,36 +48,14 @@ fn letra_de_unidad(destino: &str) -> Option<char> {
     }
 }
 
-fn medir(
-    constructor: &mut ConstructorIndice,
-    fuente: &dyn FuenteVolumen,
-    nombre: &'static str,
-    aviso: Option<String>,
-) -> Result<Carga, ErrorFuente> {
-    let (antes, inicio) = (constructor.len(), Instant::now());
-    constructor.cargar(fuente)?;
-    Ok(Carga { fuente: nombre, entradas: constructor.len() - antes, segundos: inicio.elapsed(), aviso })
-}
-
-fn por_recorrido(constructor: &mut ConstructorIndice, ruta: &str, aviso: Option<String>) -> Result<Carga, ErrorFuente> {
-    let fuente = FuenteRecorrido::nueva(ruta);
-    let mut carga = medir(constructor, &fuente, "recorrido de carpetas", aviso)?;
-    let sin_acceso = fuente.carpetas_sin_acceso();
-    if sin_acceso > 0 {
-        let nota = format!("{} carpetas sin permiso", formato::miles(sin_acceso as u64));
-        carga.aviso = Some(carga.aviso.map_or(nota.clone(), |a| format!("{a}; {nota}")));
-    }
-    Ok(carga)
-}
-
 #[cfg(windows)]
-fn por_mft(constructor: &mut ConstructorIndice, letra: char) -> Result<Carga, ErrorFuente> {
-    medir(constructor, &flashfind_fuente_ntfs::FuenteNtfs::nueva(letra), "MFT", None)
+fn por_mft(letra: char) -> Option<Candidata> {
+    Some(Candidata { tipo: MFT, fuente: Arc::new(flashfind_fuente_ntfs::FuenteNtfs::nueva(letra)) })
 }
 
 #[cfg(not(windows))]
-fn por_mft(_: &mut ConstructorIndice, letra: char) -> Result<Carga, ErrorFuente> {
-    Err(ErrorFuente::NoSoportado(format!("{letra}:"), "la MFT solo existe en Windows".into()))
+fn por_mft(_: char) -> Option<Candidata> {
+    None
 }
 
 #[cfg(all(test, windows))]
@@ -112,5 +76,22 @@ mod pruebas {
         assert_eq!(ruta_para_recorrer("C:", letra_de_unidad("C:")), r"C:\");
         assert_eq!(ruta_para_recorrer("d", letra_de_unidad("d")), r"d:\");
         assert_eq!(ruta_para_recorrer(r"C:\Dev", letra_de_unidad(r"C:\Dev")), r"C:\Dev");
+    }
+
+    fn tipos(destino: &Destino) -> Vec<&'static str> {
+        destino.candidatas.iter().map(|c| c.tipo).collect()
+    }
+
+    #[test]
+    fn una_unidad_prueba_la_mft_y_luego_el_recorrido() {
+        assert_eq!(tipos(&destino("C:", TipoFuente::Auto)), [MFT, RECORRIDO]);
+        assert_eq!(tipos(&destino("C:", TipoFuente::Ntfs)), [MFT]);
+        assert_eq!(tipos(&destino("C:", TipoFuente::Recorrido)), [RECORRIDO]);
+    }
+
+    #[test]
+    fn una_carpeta_solo_se_recorre() {
+        assert_eq!(tipos(&destino(r"C:\Dev", TipoFuente::Auto)), [RECORRIDO]);
+        assert!(tipos(&destino(r"C:\Dev", TipoFuente::Ntfs)).is_empty());
     }
 }

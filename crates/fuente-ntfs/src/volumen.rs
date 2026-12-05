@@ -4,15 +4,18 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::FileExt;
+use std::sync::Mutex;
 use std::sync::mpsc::{SyncSender, sync_channel};
 
-use flashfind_dominio::{EntradaNueva, ErrorFuente, FuenteVolumen};
+use flashfind_dominio::{EntradaNueva, ErrorFuente, FuenteVolumen, VigilanteCambios};
 use rayon::prelude::*;
 
 use crate::arranque::{BYTES_ARRANQUE, Geometria, leer_arranque};
 use crate::corridas::Corrida;
-use crate::ensamblador::{Ensamblador, REGISTRO_RAIZ};
-use crate::registro::{RegistroMft, leer_registro};
+use crate::ensamblador::{Enlaces, Ensamblador, REGISTRO_RAIZ};
+use crate::registro::{Firmas, RegistroMft, leer_registro};
+use crate::vigilante::VigilanteNtfs;
+use crate::win32::{PosicionDiario, consultar_diario};
 
 /// Bytes que se leen de una vez: múltiplo de cualquier cluster de NTFS.
 const BLOQUE: u64 = 8 * 1024 * 1024;
@@ -20,12 +23,20 @@ const BLOQUES_EN_COLA: usize = 2;
 
 pub struct FuenteNtfs {
     unidad: String,
+    /// Lo que deja `enumerar` para que `vigilar` siga desde ese momento.
+    pendiente: Mutex<Option<Pendiente>>,
+}
+
+struct Pendiente {
+    posicion: PosicionDiario,
+    bytes_por_registro: usize,
+    enlaces: Enlaces,
 }
 
 impl FuenteNtfs {
     /// `letra` es la de la unidad, p. ej. `'C'`.
     pub fn nueva(letra: char) -> Self {
-        Self { unidad: format!("{}:", letra.to_ascii_uppercase()) }
+        Self { unidad: format!("{}:", letra.to_ascii_uppercase()), pendiente: Mutex::new(None) }
     }
 }
 
@@ -41,8 +52,34 @@ impl FuenteVolumen for FuenteNtfs {
     fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
         let volumen = self.abrir()?;
         let geometria = self.geometria(&volumen)?;
+        // Antes de leer: lo que cambie mientras se lee queda en el diario.
+        let posicion = self.posicion_del_diario(&volumen)?;
         let tramos = self.tramos_de_la_mft(&volumen, &geometria)?;
-        leer_tramos(&volumen, &geometria, &tramos, destino).map_err(|e| self.error_io("no se pudo leer la MFT", e))
+        let enlaces = leer_tramos(&volumen, &geometria, &tramos, destino)
+            .map_err(|e| self.error_io("no se pudo leer la MFT", e))?;
+        let pendiente = Pendiente { posicion, bytes_por_registro: geometria.bytes_por_registro as usize, enlaces };
+        *self.pendiente.lock().unwrap_or_else(|e| e.into_inner()) = Some(pendiente);
+        Ok(())
+    }
+
+    fn vigilar(&self) -> Result<Box<dyn VigilanteCambios>, ErrorFuente> {
+        let volumen = self.abrir()?;
+        let pendiente = self.pendiente.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let pendiente = match pendiente {
+            Some(p) => p,
+            None => Pendiente {
+                bytes_por_registro: self.geometria(&volumen)?.bytes_por_registro as usize,
+                posicion: self.posicion_del_diario(&volumen)?,
+                enlaces: Enlaces::new(),
+            },
+        };
+        Ok(Box::new(VigilanteNtfs::nuevo(
+            self.unidad.clone(),
+            volumen,
+            pendiente.posicion,
+            pendiente.bytes_por_registro,
+            pendiente.enlaces,
+        )))
     }
 }
 
@@ -71,8 +108,14 @@ impl FuenteNtfs {
     fn tramos_de_la_mft(&self, volumen: &File, g: &Geometria) -> Result<Vec<Tramo>, ErrorFuente> {
         let mut registro = vec![0u8; g.bytes_por_registro as usize];
         leer_en(volumen, g.inicio_mft, &mut registro).map_err(|e| self.error_io("no se pudo leer la MFT", e))?;
-        let mft = leer_registro(&mut registro, true).ok_or_else(|| self.no_soportado("la MFT está dañada"))?;
+        let mft = leer_registro(&mut registro, true, Firmas::SinCorregir)
+            .ok_or_else(|| self.no_soportado("la MFT está dañada"))?;
         Ok(tramos(&mft, g))
+    }
+
+    fn posicion_del_diario(&self, volumen: &File) -> Result<PosicionDiario, ErrorFuente> {
+        // Sin diario no hay cambios en vivo: mejor que decida otra fuente.
+        consultar_diario(volumen).map_err(|e| self.no_soportado(&format!("sin diario de cambios (USN): {e}")))
     }
 
     fn error_io(&self, que: &str, e: io::Error) -> ErrorFuente {
@@ -99,7 +142,12 @@ fn tramos(mft: &RegistroMft, g: &Geometria) -> Vec<Tramo> {
     salida
 }
 
-fn leer_tramos(volumen: &File, g: &Geometria, tramos: &[Tramo], destino: &mut dyn FnMut(EntradaNueva)) -> io::Result<()> {
+fn leer_tramos(
+    volumen: &File,
+    g: &Geometria,
+    tramos: &[Tramo],
+    destino: &mut dyn FnMut(EntradaNueva),
+) -> io::Result<Enlaces> {
     let (emisor, receptor) = sync_channel::<io::Result<(u64, Vec<u8>)>>(BLOQUES_EN_COLA);
     let mut ensamblador = Ensamblador::default();
     std::thread::scope(|hilos| {
@@ -112,8 +160,7 @@ fn leer_tramos(volumen: &File, g: &Geometria, tramos: &[Tramo], destino: &mut dy
         }
         Ok::<(), io::Error>(())
     })?;
-    ensamblador.terminar(destino);
-    Ok(())
+    Ok(ensamblador.terminar(destino))
 }
 
 /// Lee bloque por bloque y los manda a interpretar. Para en el primer error
@@ -144,7 +191,7 @@ fn interpretar(primer: u64, datos: &mut [u8], bytes_por_registro: usize) -> Vec<
     datos
         .par_chunks_exact_mut(bytes_por_registro)
         .enumerate()
-        .filter_map(|(i, r)| leer_registro(r, false).map(|reg| (primer + i as u64, reg)))
+        .filter_map(|(i, r)| leer_registro(r, false, Firmas::SinCorregir).map(|reg| (primer + i as u64, reg)))
         .collect()
 }
 

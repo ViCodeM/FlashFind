@@ -20,8 +20,12 @@ pub fn leer_corridas(datos: &[u8]) -> Vec<Corrida> {
         if bytes_largo == 0 || bytes_largo > 8 || bytes_salto > 8 {
             break;
         }
-        let Some(largo) = datos.get(pos + 1..pos + 1 + bytes_largo) else { break };
-        let Some(salto) = datos.get(pos + 1 + bytes_largo..pos + 1 + bytes_largo + bytes_salto) else { break };
+        let Some(largo) = datos.get(pos + 1..pos + 1 + bytes_largo) else {
+            break;
+        };
+        let Some(salto) = datos.get(pos + 1 + bytes_largo..pos + 1 + bytes_largo + bytes_salto) else {
+            break;
+        };
         let clusters = entero_sin_signo(largo);
         let lcn_corrida = if salto.is_empty() {
             None

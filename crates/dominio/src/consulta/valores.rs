@@ -9,9 +9,7 @@ pub(super) fn leer_tamano(texto: &str) -> Result<Rango<u64>, ErrorConsulta> {
     if matches!(texto.as_str(), "vacio" | "vacío" | "empty") {
         return Ok(Rango { desde: Some(0), hasta: Some(0) });
     }
-    leer_rango(&texto, |v| bytes(v).map(|b| (b, b)))
-        .map(a_sin_signo)
-        .ok_or(ErrorConsulta::TamanoInvalido(texto))
+    leer_rango(&texto, |v| bytes(v).map(|b| (b, b))).map(a_sin_signo).ok_or(ErrorConsulta::TamanoInvalido(texto))
 }
 
 pub(super) fn leer_fecha(texto: &str, ctx: ContextoTiempo) -> Result<Rango<i64>, ErrorConsulta> {

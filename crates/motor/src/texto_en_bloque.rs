@@ -28,14 +28,6 @@ impl TextoEnBloque {
         &self.texto[self.inicios[i] as usize..self.inicios[i + 1] as usize]
     }
 
-    /// Deja solo los primeros `cantidad` textos.
-    pub fn recortar(&mut self, cantidad: usize) {
-        if cantidad + 1 < self.inicios.len() {
-            self.inicios.truncate(cantidad + 1);
-            self.texto.truncate(self.inicios[cantidad] as usize);
-        }
-    }
-
     pub fn bytes(&self) -> usize {
         self.texto.capacity() + self.inicios.capacity() * size_of::<u32>()
     }
@@ -54,17 +46,5 @@ mod pruebas {
         assert_eq!(bloque.obtener(0), "hola");
         assert_eq!(bloque.obtener(1), "");
         assert_eq!(bloque.obtener(2), "año");
-    }
-
-    #[test]
-    fn recortar_quita_los_ultimos() {
-        let mut bloque = TextoEnBloque::default();
-        bloque.agregar("a");
-        bloque.agregar("bb");
-        bloque.agregar("ccc");
-        bloque.recortar(1);
-        assert_eq!(bloque.agregar("d"), 1);
-        assert_eq!(bloque.obtener(0), "a");
-        assert_eq!(bloque.obtener(1), "d");
     }
 }

@@ -79,10 +79,7 @@ mod pruebas {
     #[test]
     fn respeta_comillas_y_negacion() {
         let t = partir(r#"!"mis fotos" x"#).unwrap();
-        assert_eq!(
-            t[0],
-            Token::Termino(Termino { texto: "mis fotos".into(), negado: true, entrecomillado: true })
-        );
+        assert_eq!(t[0], Token::Termino(Termino { texto: "mis fotos".into(), negado: true, entrecomillado: true }));
         assert_eq!(t[1], termino("x"));
     }
 

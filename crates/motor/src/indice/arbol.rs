@@ -149,41 +149,19 @@ fn sumar_tamano_de_carpetas(indice: &mut Indice) {
 mod pruebas {
     use super::super::unir_ruta;
     use super::*;
-    use crate::ConstructorIndice;
-    use flashfind_dominio::{EntradaNueva, ErrorFuente, FuenteVolumen};
-
-    struct FuenteFija(Vec<EntradaNueva>);
-
-    impl FuenteVolumen for FuenteFija {
-        fn raiz(&self) -> &str {
-            "C:"
-        }
-        fn clave_raiz(&self) -> u64 {
-            5
-        }
-        fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
-            self.0.iter().cloned().for_each(destino);
-            Ok(())
-        }
-    }
-
-    fn entrada(clave: u64, padre: u64, nombre: &str, carpeta: bool, tamano: u64) -> EntradaNueva {
-        EntradaNueva { clave, clave_padre: padre, nombre: nombre.into(), es_carpeta: carpeta, tamano, modificado: 0 }
-    }
+    use crate::indice::ConstructorIndice;
 
     fn indice_de_prueba() -> Indice {
+        let mut c = ConstructorIndice::nuevo('\\');
+        c.abrir_volumen("C:", 5);
         // Llegan desordenadas, como en la MFT: hijos antes que sus padres.
-        let fuente = FuenteFija(vec![
-            entrada(30, 20, "main.rs", false, 100),
-            entrada(20, 10, "src", true, 0),
-            entrada(10, 5, "Dev", true, 0),
-            entrada(11, 5, "a.txt", false, 7),
-            entrada(40, 999, "huerfano.txt", false, 1),
-            entrada(31, 20, "Lib.rs", false, 50),
-        ]);
-        let mut constructor = ConstructorIndice::nuevo('\\');
-        constructor.cargar(&fuente).unwrap();
-        constructor.finalizar()
+        c.agregar(30, 20, "main.rs", false, 100, 0);
+        c.agregar(20, 10, "src", true, 0, 0);
+        c.agregar(10, 5, "Dev", true, 0, 0);
+        c.agregar(11, 5, "a.txt", false, 7, 0);
+        c.agregar(40, 999, "huerfano.txt", false, 1, 0);
+        c.agregar(31, 20, "Lib.rs", false, 50, 0);
+        c.finalizar()
     }
 
     #[test]
@@ -214,30 +192,5 @@ mod pruebas {
         let mut ruta = String::new();
         unir_ruta("/", "home", '/', &mut ruta);
         assert_eq!(ruta, "/home");
-    }
-
-    /// Entrega una entrada y luego falla, como un disco que se desconecta.
-    struct Falla;
-
-    impl FuenteVolumen for Falla {
-        fn raiz(&self) -> &str {
-            "D:"
-        }
-        fn clave_raiz(&self) -> u64 {
-            5
-        }
-        fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
-            destino(entrada(6, 5, "x", false, 0));
-            Err(ErrorFuente::SinPermiso("D:".into()))
-        }
-    }
-
-    #[test]
-    fn una_fuente_que_falla_no_deja_rastro() {
-        let mut constructor = ConstructorIndice::nuevo('\\');
-        assert!(constructor.cargar(&Falla).is_err());
-        assert!(constructor.is_empty());
-        let indice = constructor.finalizar();
-        assert!(indice.is_empty());
     }
 }

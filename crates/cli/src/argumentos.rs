@@ -4,7 +4,7 @@ use flashfind_dominio::{CREDITO, OpcionesBusqueda};
 #[derive(Debug, Parser)]
 #[command(name = "flashfind", version, about = "Buscador de archivos instantáneo", after_help = CREDITO)]
 pub struct Argumentos {
-    /// Unidades o carpetas a indexar (C:, D:, /home…). Sin nada: la del sistema.
+    /// Unidades o carpetas a indexar (C:, D:, /home…). Sin nada: todas las unidades locales.
     pub destinos: Vec<String>,
 
     /// Cómo leer el disco.
@@ -35,13 +35,6 @@ pub enum TipoFuente {
 }
 
 impl Argumentos {
-    pub fn destinos(&self) -> Vec<String> {
-        if !self.destinos.is_empty() {
-            return self.destinos.clone();
-        }
-        vec![if cfg!(windows) { "C:".into() } else { "/".into() }]
-    }
-
     pub fn opciones(&self) -> OpcionesBusqueda {
         OpcionesBusqueda { distinguir_mayusculas: self.mayusculas, palabra_completa: self.palabra }
     }

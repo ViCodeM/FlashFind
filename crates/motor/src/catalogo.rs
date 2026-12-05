@@ -1,0 +1,259 @@
+//! Catálogo vivo: lo que hay en cada volumen, por clave de la fuente. Recibe
+//! altas y bajas en cualquier orden; de él se arma el [`Indice`] de búsqueda.
+
+use flashfind_dominio::{Cambio, EntradaNueva, ErrorFuente, FuenteVolumen};
+use rustc_hash::FxHashMap;
+
+use crate::indice::{ConstructorIndice, Indice};
+
+pub type VolumenId = usize;
+
+pub struct Catalogo {
+    separador: char,
+    volumenes: Vec<Volumen>,
+}
+
+/// Todo lo que entregó una fuente, listo para entrar al catálogo. Se arma
+/// sin tocar el catálogo, así varias unidades se leen a la vez.
+pub struct Lectura(Volumen);
+
+impl Lectura {
+    pub fn entradas(&self) -> usize {
+        self.0.entradas.len()
+    }
+}
+
+struct Volumen {
+    raiz: String,
+    clave_raiz: u64,
+    entradas: FxHashMap<u64, Registro>,
+}
+
+struct Registro {
+    padre: u64,
+    nombre: Box<str>,
+    es_carpeta: bool,
+    tamano: u64,
+    modificado: i64,
+}
+
+impl Catalogo {
+    /// `separador` es `\` en Windows y `/` en Linux.
+    pub fn nuevo(separador: char) -> Self {
+        Self { separador, volumenes: Vec::new() }
+    }
+
+    /// Lee todo lo que entrega la fuente. No toca ningún catálogo.
+    pub fn leer(fuente: &dyn FuenteVolumen) -> Result<Lectura, ErrorFuente> {
+        let mut volumen = Volumen::nuevo(fuente.raiz(), fuente.clave_raiz());
+        fuente.enumerar(&mut |entrada| volumen.poner(entrada))?;
+        Ok(Lectura(volumen))
+    }
+
+    pub fn agregar(&mut self, lectura: Lectura) -> VolumenId {
+        self.volumenes.push(lectura.0);
+        self.volumenes.len() - 1
+    }
+
+    /// Cambia todo el contenido de un volumen por una lectura nueva.
+    pub fn reemplazar(&mut self, volumen: VolumenId, lectura: Lectura) {
+        self.volumenes[volumen] = lectura.0;
+    }
+
+    /// Volumen vacío al que luego se le aplican cambios.
+    pub fn abrir_volumen(&mut self, raiz: &str, clave_raiz: u64) -> VolumenId {
+        self.agregar(Lectura(Volumen::nuevo(raiz, clave_raiz)))
+    }
+
+    pub fn aplicar(&mut self, volumen: VolumenId, cambio: Cambio) {
+        let volumen = &mut self.volumenes[volumen];
+        match cambio {
+            Cambio::Poner(entrada) => volumen.poner(entrada),
+            Cambio::Quitar(clave) => {
+                volumen.entradas.remove(&clave);
+            }
+        }
+    }
+
+    pub fn entradas(&self, volumen: VolumenId) -> usize {
+        self.volumenes[volumen].entradas.len()
+    }
+
+    /// Quita lo que ya no cuelga de su raíz (el contenido de una carpeta
+    /// borrada, por ejemplo) y arma un índice nuevo.
+    pub fn armar(&mut self) -> Indice {
+        let mut constructor = ConstructorIndice::nuevo(self.separador);
+        for volumen in &mut self.volumenes {
+            volumen.podar();
+            constructor.abrir_volumen(&volumen.raiz, volumen.clave_raiz);
+            for (&clave, r) in &volumen.entradas {
+                constructor.agregar(clave, r.padre, &r.nombre, r.es_carpeta, r.tamano, r.modificado);
+            }
+        }
+        constructor.finalizar()
+    }
+}
+
+impl Volumen {
+    fn nuevo(raiz: &str, clave_raiz: u64) -> Self {
+        Self { raiz: raiz.to_string(), clave_raiz, entradas: FxHashMap::default() }
+    }
+
+    fn poner(&mut self, e: EntradaNueva) {
+        if e.clave == self.clave_raiz {
+            return;
+        }
+        let registro = Registro {
+            padre: e.clave_padre,
+            nombre: e.nombre.into_boxed_str(),
+            es_carpeta: e.es_carpeta,
+            tamano: if e.es_carpeta { 0 } else { e.tamano },
+            modificado: e.modificado,
+        };
+        self.entradas.insert(e.clave, registro);
+    }
+
+    /// Deja solo lo que llega a la raíz subiendo por sus padres.
+    fn podar(&mut self) {
+        let mut alcanza: FxHashMap<u64, bool> = FxHashMap::default();
+        alcanza.insert(self.clave_raiz, true);
+        let mut cadena = Vec::new();
+        let claves: Vec<u64> = self.entradas.keys().copied().collect();
+        for clave in claves {
+            let resultado = self.subir(clave, &alcanza, &mut cadena);
+            alcanza.extend(cadena.drain(..).map(|c| (c, resultado)));
+        }
+        self.entradas.retain(|clave, _| alcanza.get(clave) == Some(&true));
+    }
+
+    /// Sube desde `clave` hasta algo ya conocido; deja en `cadena` lo
+    /// recorrido. Un ciclo (disco dañado) cuenta como que no llega.
+    fn subir(&self, mut clave: u64, conocido: &FxHashMap<u64, bool>, cadena: &mut Vec<u64>) -> bool {
+        loop {
+            if let Some(&resultado) = conocido.get(&clave) {
+                return resultado;
+            }
+            if cadena.len() > self.entradas.len() {
+                return false;
+            }
+            let Some(registro) = self.entradas.get(&clave) else {
+                return false;
+            };
+            cadena.push(clave);
+            clave = registro.padre;
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn e(clave: u64, padre: u64, nombre: &str, carpeta: bool, tamano: u64) -> Cambio {
+        Cambio::Poner(EntradaNueva {
+            clave,
+            clave_padre: padre,
+            nombre: nombre.into(),
+            es_carpeta: carpeta,
+            tamano,
+            modificado: 0,
+        })
+    }
+
+    fn catalogo() -> (Catalogo, VolumenId) {
+        let mut c = Catalogo::nuevo('\\');
+        let v = c.abrir_volumen("C:", 5);
+        for cambio in [
+            e(10, 5, "Dev", true, 0),
+            e(20, 10, "src", true, 0),
+            e(30, 20, "main.rs", false, 100),
+            e(40, 5, "a.txt", false, 1),
+        ] {
+            c.aplicar(v, cambio);
+        }
+        (c, v)
+    }
+
+    fn rutas(indice: &Indice) -> Vec<String> {
+        (0..indice.len() as u32).map(|id| indice.ruta_completa(id)).collect()
+    }
+
+    #[test]
+    fn arma_lo_que_tiene() {
+        let (mut c, _) = catalogo();
+        assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt", r"C:\Dev", r"C:\Dev\src", r"C:\Dev\src\main.rs"]);
+    }
+
+    #[test]
+    fn lo_borrado_desaparece_con_todo_su_contenido() {
+        let (mut c, v) = catalogo();
+        c.aplicar(v, Cambio::Quitar(10));
+        assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt"]);
+        // La poda también los saca del catálogo, no solo del índice.
+        assert_eq!(c.entradas(v), 1);
+    }
+
+    #[test]
+    fn renombrar_o_mover_una_carpeta_arrastra_a_sus_hijos() {
+        let (mut c, v) = catalogo();
+        c.aplicar(v, e(20, 5, "fuentes", true, 0));
+        let indice = c.armar();
+        assert!(rutas(&indice).contains(&r"C:\fuentes\main.rs".to_string()));
+        assert_eq!(indice.fila(0).tamano, 101);
+    }
+
+    #[test]
+    fn cambiar_tamano_actualiza_las_carpetas() {
+        let (mut c, v) = catalogo();
+        c.aplicar(v, e(30, 20, "main.rs", false, 900));
+        assert_eq!(c.armar().fila(0).tamano, 901);
+    }
+
+    #[test]
+    fn un_ciclo_no_cuelga_ni_entra() {
+        let (mut c, v) = catalogo();
+        c.aplicar(v, e(60, 61, "x", true, 0));
+        c.aplicar(v, e(61, 60, "y", true, 0));
+        assert_eq!(c.armar().len(), 5);
+    }
+
+    struct Falla;
+
+    impl FuenteVolumen for Falla {
+        fn raiz(&self) -> &str {
+            "D:"
+        }
+        fn clave_raiz(&self) -> u64 {
+            5
+        }
+        fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
+            destino(EntradaNueva {
+                clave: 6,
+                clave_padre: 5,
+                nombre: "x".into(),
+                es_carpeta: false,
+                tamano: 0,
+                modificado: 0,
+            });
+            Err(ErrorFuente::SinPermiso("D:".into()))
+        }
+        fn vigilar(&self) -> Result<Box<dyn flashfind_dominio::VigilanteCambios>, ErrorFuente> {
+            Err(ErrorFuente::SinPermiso("D:".into()))
+        }
+    }
+
+    #[test]
+    fn una_fuente_que_falla_no_da_lectura() {
+        assert!(Catalogo::leer(&Falla).is_err());
+    }
+
+    #[test]
+    fn reemplazar_cambia_todo_el_volumen() {
+        let (mut c, v) = catalogo();
+        let mut otro = Catalogo::nuevo('\\');
+        let w = otro.abrir_volumen("C:", 5);
+        otro.aplicar(w, e(70, 5, "solo.txt", false, 3));
+        c.reemplazar(v, Lectura(otro.volumenes.remove(w)));
+        assert_eq!(rutas(&c.armar()), ["C:", r"C:\solo.txt"]);
+    }
+}

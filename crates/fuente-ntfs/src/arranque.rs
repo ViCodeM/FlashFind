@@ -31,7 +31,12 @@ pub fn leer_arranque(sector: &[u8]) -> Option<Geometria> {
     if bytes_por_sector < 256 || bytes_por_cluster == 0 || bytes_por_registro < 256 {
         return None;
     }
-    Some(Geometria { bytes_por_sector, bytes_por_cluster, inicio_mft: lcn_mft.checked_mul(bytes_por_cluster)?, bytes_por_registro })
+    Some(Geometria {
+        bytes_por_sector,
+        bytes_por_cluster,
+        inicio_mft: lcn_mft.checked_mul(bytes_por_cluster)?,
+        bytes_por_registro,
+    })
 }
 
 #[cfg(test)]

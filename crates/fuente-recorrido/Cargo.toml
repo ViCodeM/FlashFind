@@ -1,6 +1,6 @@
 [package]
 name = "flashfind-fuente-recorrido"
-description = "Fuente de FlashFind que recorre carpetas en paralelo. Sirve en cualquier sistema de archivos."
+description = "Fuente de FlashFind que recorre carpetas en paralelo y vigila sus cambios. Sirve en cualquier sistema de archivos."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 flashfind-dominio.workspace = true
 rayon.workspace = true
+notify = "8"
 
 [dev-dependencies]
 tempfile.workspace = true

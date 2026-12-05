@@ -1,9 +1,7 @@
 //! La consulta del dominio convertida en algo rápido de evaluar: agujas
 //! preparadas, expresiones regulares ya compiladas y lo barato primero.
 
-use flashfind_dominio::{
-    Ambito, Condicion, Consulta, ErrorConsulta, Expresion, OpcionesBusqueda, Rango, TipoEntrada,
-};
+use flashfind_dominio::{Ambito, Condicion, Consulta, ErrorConsulta, Expresion, OpcionesBusqueda, Rango, TipoEntrada};
 use memchr::memmem::Finder;
 use regex::{Regex, RegexBuilder};
 
@@ -122,7 +120,9 @@ impl Hoja {
             Hoja::Fecha(rango) => rango.contiene(c.indice.modificado[i]),
             Hoja::Tipo(TipoEntrada::Carpeta) => c.indice.carpeta[i],
             Hoja::Tipo(TipoEntrada::Archivo) => !c.indice.carpeta[i],
-            Hoja::Extension(lista) => extension(c.indice.nombre_en(c.id, true)).is_some_and(|e| lista.iter().any(|x| x == e)),
+            Hoja::Extension(lista) => {
+                extension(c.indice.nombre_en(c.id, true)).is_some_and(|e| lista.iter().any(|x| x == e))
+            }
             Hoja::Texto { aguja, ambito, palabra } => contiene(c.texto(*ambito).as_bytes(), aguja, *palabra),
             Hoja::Patron { regex, ambito } => regex.is_match(c.texto(*ambito)),
         }

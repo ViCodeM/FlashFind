@@ -76,20 +76,12 @@ fn funcion(termino: &Termino, ctx: ContextoTiempo) -> Result<Option<Expresion>, 
 }
 
 fn extensiones(valor: &str) -> Vec<String> {
-    valor
-        .split(';')
-        .map(|e| e.trim().trim_start_matches('.').to_lowercase())
-        .filter(|e| !e.is_empty())
-        .collect()
+    valor.split(';').map(|e| e.trim().trim_start_matches('.').to_lowercase()).filter(|e| !e.is_empty()).collect()
 }
 
 fn de_tipo(tipo: TipoEntrada, valor: &str) -> Expresion {
     let solo_tipo = Expresion::Condicion(Condicion::Tipo(tipo));
-    if valor.is_empty() {
-        solo_tipo
-    } else {
-        Expresion::Y(vec![solo_tipo, texto(valor, false, false)])
-    }
+    if valor.is_empty() { solo_tipo } else { Expresion::Y(vec![solo_tipo, texto(valor, false, false)]) }
 }
 
 fn texto(valor: &str, literal: bool, forzar_ruta: bool) -> Expresion {
@@ -170,10 +162,7 @@ mod pruebas {
             Some(Expresion::Condicion(Condicion::Texto { aguja: "mis docs".into(), ambito: Ambito::Ruta }))
         );
         assert_eq!(leer("carpeta:"), Some(Expresion::Condicion(Condicion::Tipo(TipoEntrada::Carpeta))));
-        assert_eq!(
-            leer("regex:a|b"),
-            Some(Expresion::Condicion(Condicion::Regex { patron: "a|b".into() }))
-        );
+        assert_eq!(leer("regex:a|b"), Some(Expresion::Condicion(Condicion::Regex { patron: "a|b".into() })));
     }
 
     #[test]

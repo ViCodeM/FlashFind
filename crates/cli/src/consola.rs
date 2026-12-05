@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use chrono::Local;
 use flashfind_dominio::{ContextoTiempo, OpcionesBusqueda, leer_consulta};
+use flashfind_indexador::Indexador;
 use flashfind_motor::{Direccion, Indice, Orden, Peticion, buscar};
 
 use crate::formato;
@@ -25,7 +26,8 @@ pub fn buscar_una_vez(indice: &Indice, texto: &str, opciones: OpcionesBusqueda) 
     if mostrar(indice, texto, &sesion) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-pub fn modo_interactivo(indice: &Indice, opciones: OpcionesBusqueda) -> ExitCode {
+/// Cada búsqueda usa el índice vigente: lo creado o borrado ya aparece.
+pub fn modo_interactivo(indexador: &Indexador, opciones: OpcionesBusqueda) -> ExitCode {
     let mut sesion = Sesion { opciones, orden: Orden::Relevancia, direccion: Direccion::Ascendente };
     println!("{AYUDA}");
     let entrada = io::stdin();
@@ -47,7 +49,7 @@ pub fn modo_interactivo(indice: &Indice, opciones: OpcionesBusqueda) -> ExitCode
             Some("salir") => return ExitCode::SUCCESS,
             Some(comando) => println!("{}", aplicar_comando(&mut sesion, comando)),
             None => {
-                mostrar(indice, linea, &sesion);
+                mostrar(&indexador.indice(), linea, &sesion);
             }
         }
     }
@@ -114,7 +116,8 @@ fn mostrar(indice: &Indice, texto: &str, sesion: &Sesion) -> bool {
     let tiempo = inicio.elapsed();
     for &id in &resultados.ids {
         let fila = indice.fila(id);
-        let tamano = if fila.es_carpeta { format!("[{}]", formato::tamano(fila.tamano)) } else { formato::tamano(fila.tamano) };
+        let tamano =
+            if fila.es_carpeta { format!("[{}]", formato::tamano(fila.tamano)) } else { formato::tamano(fila.tamano) };
         println!("{:<40}  {:<60}  {:>12}  {}", fila.nombre, fila.carpeta, tamano, formato::fecha(fila.modificado));
     }
     println!("{} resultados en {}", formato::miles(resultados.total as u64), formato::duracion(tiempo));

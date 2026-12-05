@@ -54,7 +54,9 @@ impl Clave<'_> {
 /// 0 igual (o igual sin extensión), 1 empieza así, 2 empieza una palabra,
 /// 3 está en medio.
 fn puntaje(nombre: &[u8], aguja: Option<&[u8]>) -> u64 {
-    let Some(aguja) = aguja.filter(|a| !a.is_empty()) else { return 0 };
+    let Some(aguja) = aguja.filter(|a| !a.is_empty()) else {
+        return 0;
+    };
     let sin_extension = nombre.iter().rposition(|&b| b == b'.').map_or(nombre, |p| &nombre[..p]);
     if nombre == aguja || sin_extension == aguja {
         return 0;
@@ -69,7 +71,13 @@ fn puntaje(nombre: &[u8], aguja: Option<&[u8]>) -> u64 {
 }
 
 /// Ordena solo lo necesario para la página pedida y la devuelve.
-pub(super) fn pagina(ids: Vec<IdEntrada>, clave: &Clave, direccion: Direccion, desde: usize, cuantos: usize) -> Vec<IdEntrada> {
+pub(super) fn pagina(
+    ids: Vec<IdEntrada>,
+    clave: &Clave,
+    direccion: Direccion,
+    desde: usize,
+    cuantos: usize,
+) -> Vec<IdEntrada> {
     let fin = desde.saturating_add(cuantos).min(ids.len());
     if desde >= fin {
         return Vec::new();

@@ -16,10 +16,15 @@ const PRIMER_REGISTRO_DE_USUARIO: u64 = 16;
 /// número de registro real (que usa 48 bits).
 const DESPLAZAMIENTO_ENLACE: u32 = 48;
 
+/// Cuántos nombres tiene cada archivo con enlaces duros (los de un solo
+/// nombre no se anotan): al borrarlo hay que quitar todos.
+pub type Enlaces = HashMap<u64, usize>;
+
 #[derive(Default)]
 pub struct Ensamblador {
     con_lista: HashMap<u64, RegistroMft>,
     extensiones: HashMap<u64, Extension>,
+    enlaces: Enlaces,
 }
 
 #[derive(Default)]
@@ -30,7 +35,7 @@ struct Extension {
 
 impl Ensamblador {
     pub fn recibir(&mut self, numero: u64, registro: RegistroMft, destino: &mut dyn FnMut(EntradaNueva)) {
-        if numero < PRIMER_REGISTRO_DE_USUARIO {
+        if es_interno(numero) {
             return;
         }
         if registro.base != 0 {
@@ -40,35 +45,59 @@ impl Ensamblador {
         } else if registro.con_lista {
             self.con_lista.insert(numero, registro);
         } else {
-            entregar(numero, registro, destino);
+            self.entregar(numero, registro, destino);
         }
     }
 
-    pub fn terminar(mut self, destino: &mut dyn FnMut(EntradaNueva)) {
-        for (numero, mut registro) in self.con_lista.drain() {
+    /// Entrega lo que esperaba a sus extensiones y devuelve los enlaces duros.
+    pub fn terminar(mut self, destino: &mut dyn FnMut(EntradaNueva)) -> Enlaces {
+        for (numero, mut registro) in std::mem::take(&mut self.con_lista) {
             if let Some(extension) = self.extensiones.remove(&numero) {
                 registro.nombres.extend(extension.nombres);
                 registro.tamano = registro.tamano.or(extension.tamano);
             }
-            entregar(numero, registro, destino);
+            self.entregar(numero, registro, destino);
         }
+        self.enlaces
+    }
+
+    fn entregar(&mut self, numero: u64, registro: RegistroMft, destino: &mut dyn FnMut(EntradaNueva)) {
+        let entradas = entradas_de(numero, registro);
+        if entradas.len() > 1 {
+            self.enlaces.insert(numero, entradas.len());
+        }
+        entradas.into_iter().for_each(destino);
     }
 }
 
-fn entregar(numero: u64, registro: RegistroMft, destino: &mut dyn FnMut(EntradaNueva)) {
+/// Una entrada por cada nombre del registro (más de una si tiene enlaces duros).
+pub fn entradas_de(numero: u64, registro: RegistroMft) -> Vec<EntradaNueva> {
     let tamano_nombre = registro.nombres.first().map(|n| n.tamano);
     let tamano = if registro.es_carpeta { 0 } else { registro.tamano.or(tamano_nombre).unwrap_or(0) };
     let modificado = registro.modificado.unwrap_or(0);
-    for (i, nombre) in registro.nombres.into_iter().enumerate() {
-        destino(EntradaNueva {
-            clave: numero | ((i as u64) << DESPLAZAMIENTO_ENLACE),
+    registro
+        .nombres
+        .into_iter()
+        .enumerate()
+        .map(|(i, nombre)| EntradaNueva {
+            clave: clave_de_enlace(numero, i),
             clave_padre: nombre.padre,
             nombre: nombre.nombre,
             es_carpeta: registro.es_carpeta,
             tamano,
             modificado,
-        });
-    }
+        })
+        .collect()
+}
+
+/// Clave del nombre número `i` de un registro: el primero es el registro mismo.
+pub fn clave_de_enlace(numero: u64, i: usize) -> u64 {
+    numero | ((i as u64) << DESPLAZAMIENTO_ENLACE)
+}
+
+/// Los registros por debajo de 16 son archivos internos de NTFS.
+pub fn es_interno(numero: u64) -> bool {
+    numero < PRIMER_REGISTRO_DE_USUARIO
 }
 
 #[cfg(test)]
@@ -85,7 +114,7 @@ mod pruebas {
         for (n, r) in registros {
             ensamblador.recibir(n, r, &mut |e| salida.push(e));
         }
-        ensamblador.terminar(&mut |e| salida.push(e));
+        let _ = ensamblador.terminar(&mut |e| salida.push(e));
         salida
     }
 
@@ -123,6 +152,16 @@ mod pruebas {
         assert_eq!(salida[0].clave, 20);
         assert_eq!(salida[1].clave, 20 | (1 << 48));
         assert_eq!(salida[1].clave_padre, 30);
+    }
+
+    #[test]
+    fn anota_los_enlaces_duros() {
+        let mut ensamblador = Ensamblador::default();
+        let doble = RegistroMft { nombres: vec![nombre(5, "a"), nombre(30, "b")], ..Default::default() };
+        let simple = RegistroMft { nombres: vec![nombre(5, "c")], ..Default::default() };
+        ensamblador.recibir(20, doble, &mut |_| {});
+        ensamblador.recibir(21, simple, &mut |_| {});
+        assert_eq!(ensamblador.terminar(&mut |_| {}), Enlaces::from([(20, 2)]));
     }
 
     #[test]

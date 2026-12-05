@@ -3,7 +3,7 @@
 mod arbol;
 mod constructor;
 
-pub use constructor::ConstructorIndice;
+pub(crate) use constructor::ConstructorIndice;
 
 use crate::texto_en_bloque::TextoEnBloque;
 

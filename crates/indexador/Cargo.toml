@@ -1,0 +1,11 @@
+[package]
+name = "flashfind-indexador"
+description = "Servicio de FlashFind: carga las unidades, vigila sus cambios y publica el índice al día."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+flashfind-dominio.workspace = true
+flashfind-motor.workspace = true

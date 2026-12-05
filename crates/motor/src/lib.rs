@@ -2,8 +2,10 @@
 //! filtra en paralelo. No lee discos ni relojes: recibe entradas y consultas.
 
 mod busqueda;
+mod catalogo;
 mod indice;
 mod texto_en_bloque;
 
 pub use busqueda::{Direccion, Orden, Peticion, Resultados, buscar};
-pub use indice::{ConstructorIndice, Fila, IdEntrada, Indice};
+pub use catalogo::{Catalogo, Lectura, VolumenId};
+pub use indice::{Fila, IdEntrada, Indice};

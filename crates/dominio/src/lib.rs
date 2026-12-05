@@ -6,11 +6,11 @@ pub mod entrada;
 pub mod fuente;
 
 pub use consulta::{
-    Ambito, Condicion, Consulta, ContextoTiempo, ErrorConsulta, Expresion, OpcionesBusqueda,
-    Rango, TipoEntrada, leer_consulta,
+    Ambito, Condicion, Consulta, ContextoTiempo, ErrorConsulta, Expresion, OpcionesBusqueda, Rango, TipoEntrada,
+    leer_consulta,
 };
 pub use entrada::EntradaNueva;
-pub use fuente::{ErrorFuente, FuenteVolumen};
+pub use fuente::{Cambio, ErrorFuente, FuenteVolumen, VigilanteCambios};
 
 /// Crédito que muestra toda interfaz del sistema.
 pub const CREDITO: &str = "Desarrollado por Ing. Víctor Maldonado";

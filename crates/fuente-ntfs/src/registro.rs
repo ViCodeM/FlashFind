@@ -38,10 +38,22 @@ pub struct NombreMft {
     pub tamano: u64,
 }
 
+/// Cómo llegan los bytes de comprobación al final de cada sector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Firmas {
+    /// Leído crudo del disco: deben estar y se corrigen; si no, está dañado.
+    SinCorregir,
+    /// Pedido a Windows: puede venir ya corregido.
+    QuizaCorregidas,
+}
+
 /// Lee un registro en uso. `None` si está libre, no es un registro o está dañado.
 /// Corrige en `datos` los bytes de comprobación de cada sector.
-pub fn leer_registro(datos: &mut [u8], con_corridas: bool) -> Option<RegistroMft> {
-    if datos.get(0..4)? != b"FILE" || !aplicar_firmas(datos) {
+pub fn leer_registro(datos: &mut [u8], con_corridas: bool, firmas: Firmas) -> Option<RegistroMft> {
+    if datos.get(0..4)? != b"FILE" {
+        return None;
+    }
+    if !aplicar_firmas(datos) && firmas == Firmas::SinCorregir {
         return None;
     }
     let banderas = u16_en(datos, 0x16)?;
@@ -67,22 +79,29 @@ pub fn leer_registro(datos: &mut [u8], con_corridas: bool) -> Option<RegistroMft
 }
 
 /// Cada sector termina con el número de secuencia; el valor real está en el
-/// arreglo de actualización. Si no coincide, el registro quedó a medias.
+/// arreglo de actualización. Si algún sector no lo tiene, no se toca nada y
+/// se devuelve `false` (registro a medias, o ya corregido por Windows).
 fn aplicar_firmas(datos: &mut [u8]) -> bool {
-    let (Some(inicio), Some(cantidad)) = (u16_en(datos, 4), u16_en(datos, 6)) else { return false };
-    let (inicio, cantidad) = (inicio as usize, cantidad as usize);
-    let Some(firma) = u16_en(datos, inicio) else { return false };
-    for i in 1..cantidad {
-        let fin_sector = i * PASO_FIRMA - 2;
-        let (Some(actual), Some(original)) = (u16_en(datos, fin_sector), u16_en(datos, inicio + i * 2)) else {
-            return false;
-        };
-        if actual != firma {
-            return false;
-        }
+    let Some(cambios) = firmas_de(datos) else {
+        return false;
+    };
+    for (fin_sector, original) in cambios {
         datos[fin_sector..fin_sector + 2].copy_from_slice(&original.to_le_bytes());
     }
     true
+}
+
+/// Posición y valor real de cada fin de sector, solo si todos traen la firma.
+fn firmas_de(datos: &[u8]) -> Option<Vec<(usize, u16)>> {
+    let inicio = u16_en(datos, 4)? as usize;
+    let cantidad = u16_en(datos, 6)? as usize;
+    let firma = u16_en(datos, inicio)?;
+    (1..cantidad)
+        .map(|i| {
+            let fin_sector = i * PASO_FIRMA - 2;
+            (u16_en(datos, fin_sector)? == firma).then_some((fin_sector, u16_en(datos, inicio + i * 2)?))
+        })
+        .collect()
 }
 
 fn leer_atributo(registro: &mut RegistroMft, tipo: u32, atributo: &[u8], con_corridas: bool) {
@@ -126,7 +145,8 @@ fn leer_nombre(c: &[u8]) -> Option<NombreMft> {
     if u8_en(c, 0x41)? == ESPACIO_DOS {
         return None;
     }
-    let utf16: Vec<u16> = c.get(0x42..0x42 + largo * 2)?.as_chunks::<2>().0.iter().map(|&p| u16::from_le_bytes(p)).collect();
+    let utf16: Vec<u16> =
+        c.get(0x42..0x42 + largo * 2)?.as_chunks::<2>().0.iter().map(|&p| u16::from_le_bytes(p)).collect();
     Some(NombreMft {
         padre: u64_en(c, 0)? & MASCARA_REGISTRO,
         nombre: String::from_utf16_lossy(&utf16),
@@ -231,9 +251,14 @@ mod pruebas {
         let mut r = registro(
             0x01,
             0,
-            &[informacion(FT_2026), nombre(5, "INFORM~1.PDF", 2), nombre(5, "Informe año.pdf", 1), datos_no_residentes(123_456, &[0x11, 0x02, 0x10])],
+            &[
+                informacion(FT_2026),
+                nombre(5, "INFORM~1.PDF", 2),
+                nombre(5, "Informe año.pdf", 1),
+                datos_no_residentes(123_456, &[0x11, 0x02, 0x10]),
+            ],
         );
-        let reg = leer_registro(&mut r, false).unwrap();
+        let reg = leer_registro(&mut r, false, Firmas::SinCorregir).unwrap();
         assert!(!reg.es_carpeta);
         assert_eq!(reg.nombres.len(), 1);
         assert_eq!(reg.nombres[0].nombre, "Informe año.pdf");
@@ -246,34 +271,46 @@ mod pruebas {
     #[test]
     fn carpeta_y_datos_residentes() {
         let mut r = registro(0x03, 0, &[nombre(5, "Dev", 1)]);
-        assert!(leer_registro(&mut r, false).unwrap().es_carpeta);
+        assert!(leer_registro(&mut r, false, Firmas::SinCorregir).unwrap().es_carpeta);
         let mut r = registro(0x01, 0, &[nombre(5, "a.txt", 1), datos_residentes(10)]);
-        assert_eq!(leer_registro(&mut r, false).unwrap().tamano, Some(10));
+        assert_eq!(leer_registro(&mut r, false, Firmas::SinCorregir).unwrap().tamano, Some(10));
     }
 
     #[test]
     fn corridas_solo_si_se_piden() {
         let mut r = registro(0x01, 0, &[datos_no_residentes(4096, &[0x11, 0x02, 0x10])]);
-        let reg = leer_registro(&mut r, true).unwrap();
+        let reg = leer_registro(&mut r, true, Firmas::SinCorregir).unwrap();
         assert_eq!(reg.corridas, [Corrida { lcn: Some(0x10), clusters: 2 }]);
     }
 
     #[test]
     fn libre_o_danado_no_cuenta() {
         let mut libre = registro(0x00, 0, &[nombre(5, "x", 1)]);
-        assert_eq!(leer_registro(&mut libre, false), None);
+        assert_eq!(leer_registro(&mut libre, false, Firmas::SinCorregir), None);
 
         let mut danado = registro(0x01, 0, &[nombre(5, "x", 1)]);
         danado[510] ^= 0xFF;
-        assert_eq!(leer_registro(&mut danado, false), None);
+        assert_eq!(leer_registro(&mut danado, false, Firmas::SinCorregir), None);
 
         let mut basura = vec![0u8; 1024];
-        assert_eq!(leer_registro(&mut basura, false), None);
+        assert_eq!(leer_registro(&mut basura, false, Firmas::SinCorregir), None);
+    }
+
+    #[test]
+    fn registro_ya_corregido_por_windows() {
+        let mut r = registro(0x01, 0, &[nombre(5, "corregido.txt", 1)]);
+        let mut crudo = r.clone();
+        assert!(leer_registro(&mut crudo, false, Firmas::SinCorregir).is_some());
+        // `crudo` quedó corregido: así lo entrega FSCTL_GET_NTFS_FILE_RECORD.
+        assert_eq!(leer_registro(&mut crudo.clone(), false, Firmas::SinCorregir), None);
+        let reg = leer_registro(&mut crudo, false, Firmas::QuizaCorregidas).unwrap();
+        assert_eq!(reg.nombres[0].nombre, "corregido.txt");
+        assert!(leer_registro(&mut r, false, Firmas::QuizaCorregidas).is_some());
     }
 
     #[test]
     fn extension_conoce_su_base() {
         let mut r = registro(0x01, 42 | (9 << 48), &[datos_no_residentes(10, &[])]);
-        assert_eq!(leer_registro(&mut r, false).unwrap().base, 42);
+        assert_eq!(leer_registro(&mut r, false, Firmas::SinCorregir).unwrap().base, 42);
     }
 }

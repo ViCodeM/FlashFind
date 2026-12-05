@@ -35,11 +35,19 @@ pub enum Expresion {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Condicion {
     /// El texto aparece dentro del nombre o de la ruta.
-    Texto { aguja: String, ambito: Ambito },
+    Texto {
+        aguja: String,
+        ambito: Ambito,
+    },
     /// Patrón con `*` y `?` que debe cubrir el nombre o la ruta entera.
-    Comodin { patron: String, ambito: Ambito },
+    Comodin {
+        patron: String,
+        ambito: Ambito,
+    },
     /// Expresión regular contra el nombre.
-    Regex { patron: String },
+    Regex {
+        patron: String,
+    },
     /// Alguna de estas extensiones, en minúsculas y sin punto.
     Extension(Vec<String>),
     /// Bytes, ambos extremos incluidos.

@@ -5,6 +5,7 @@ members = [
     "crates/motor",
     "crates/fuente-recorrido",
     "crates/fuente-ntfs",
+    "crates/indexador",
     "crates/cli",
 ]
 
@@ -19,11 +20,13 @@ flashfind-dominio = { path = "crates/dominio" }
 flashfind-motor = { path = "crates/motor" }
 flashfind-fuente-recorrido = { path = "crates/fuente-recorrido" }
 flashfind-fuente-ntfs = { path = "crates/fuente-ntfs" }
+flashfind-indexador = { path = "crates/indexador" }
 rayon = "1"
 regex = "1"
 memchr = "2"
 thiserror = "2"
 tempfile = "3"
+windows-sys = "0.61"
 
 [profile.release]
 lto = "thin"
