@@ -1,14 +1,17 @@
 //! Catálogo vivo: lo que hay en cada volumen, por clave de la fuente. Recibe
 //! altas y bajas en cualquier orden; de él se arma el [`Indice`] de búsqueda.
 
+mod cambios;
 mod guardado;
 
 use std::io::{self, Read, Write};
+use std::sync::Arc;
 
 use flashfind_dominio::{Cambio, EntradaNueva, ErrorFuente, FuenteVolumen};
 use rustc_hash::FxHashMap;
 
-use crate::indice::{ConstructorIndice, Indice};
+use crate::indice::{Base, Capa, ConstructorIndice, Indice};
+use cambios::Tocado;
 
 pub use guardado::Guardado;
 
@@ -23,6 +26,9 @@ pub struct Catalogo {
     /// Cambios desde la última vez que se guardó. Un volumen leído de cero
     /// cuenta como [`TODO_SIN_GUARDAR`].
     sin_guardar: usize,
+    /// La última base armada entera y lo que cambió desde entonces.
+    base: Option<Arc<Base>>,
+    tocados: Vec<Tocado>,
 }
 
 /// Todo lo que entregó una fuente, listo para entrar al catálogo. Se arma
@@ -62,23 +68,30 @@ struct Registro {
     es_carpeta: bool,
     tamano: u64,
     modificado: i64,
+    /// Dónde quedó en la última base, o [`NO_EN_BASE`].
+    id_base: u32,
 }
+
+const NO_EN_BASE: u32 = u32::MAX;
 
 impl Catalogo {
     /// `separador` es `\` en Windows y `/` en Linux.
     pub fn nuevo(separador: char) -> Self {
-        Self { separador, volumenes: Vec::new(), sin_guardar: 0 }
+        Self { separador, volumenes: Vec::new(), sin_guardar: 0, base: None, tocados: Vec::new() }
     }
 
     /// Lee todo lo que entrega la fuente. No toca ningún catálogo.
     pub fn leer(fuente: &dyn FuenteVolumen) -> Result<Lectura, ErrorFuente> {
         let mut volumen = Volumen::nuevo(fuente.raiz(), fuente.clave_raiz());
-        fuente.enumerar(&mut |entrada| volumen.poner(entrada))?;
+        fuente.enumerar(&mut |entrada| {
+            volumen.poner(entrada);
+        })?;
         Ok(Lectura(volumen))
     }
 
     pub fn agregar(&mut self, lectura: Lectura) -> VolumenId {
         self.sin_guardar = TODO_SIN_GUARDAR;
+        self.olvidar_base();
         self.volumenes.push(lectura.0);
         self.volumenes.len() - 1
     }
@@ -86,6 +99,7 @@ impl Catalogo {
     /// Cambia todo el contenido de un volumen por una lectura nueva.
     pub fn reemplazar(&mut self, volumen: VolumenId, lectura: Lectura) {
         self.sin_guardar = TODO_SIN_GUARDAR;
+        self.olvidar_base();
         self.volumenes[volumen] = lectura.0;
     }
 
@@ -96,12 +110,12 @@ impl Catalogo {
 
     pub fn aplicar(&mut self, volumen: VolumenId, cambio: Cambio) {
         self.sin_guardar = self.sin_guardar.saturating_add(1);
-        let volumen = &mut self.volumenes[volumen];
-        match cambio {
-            Cambio::Poner(entrada) => volumen.poner(entrada),
-            Cambio::Quitar(clave) => {
-                volumen.entradas.remove(&clave);
-            }
+        let tocado = match cambio {
+            Cambio::Poner(entrada) => self.volumenes[volumen].poner(entrada),
+            Cambio::Quitar(clave) => self.volumenes[volumen].quitar(clave),
+        };
+        if let Some(tocado) = tocado.filter(|_| self.base.is_some()) {
+            self.tocados.push(Tocado { volumen, ..tocado });
         }
     }
 
@@ -154,7 +168,9 @@ impl Catalogo {
     }
 
     /// Quita lo que ya no cuelga de su raíz (el contenido de una carpeta
-    /// borrada, por ejemplo) y arma un índice nuevo.
+    /// borrada, por ejemplo) y arma un índice nuevo entero. Toma su tiempo
+    /// con cientos de miles de entradas: para mostrar cambios está
+    /// [`Catalogo::actualizar`].
     pub fn armar(&mut self) -> Indice {
         let mut constructor = ConstructorIndice::nuevo(self.separador);
         for volumen in &mut self.volumenes {
@@ -164,7 +180,31 @@ impl Catalogo {
                 constructor.agregar(clave, r.padre, &r.nombre, r.es_carpeta, r.tamano, r.modificado);
             }
         }
-        constructor.finalizar()
+        let base = Arc::new(constructor.finalizar());
+        for (volumen, &raiz) in self.volumenes.iter_mut().zip(&base.raiz_de_volumen) {
+            volumen.anotar_ids(&base, raiz);
+        }
+        self.tocados.clear();
+        self.base = Some(Arc::clone(&base));
+        Indice::nuevo(base, Capa::vacia(self.separador))
+    }
+
+    /// El índice con los cambios que llegaron desde el último
+    /// [`Catalogo::armar`], puestos en una capa encima de esa base: tarda
+    /// en proporción a lo que cambió, no a todo lo que hay. Si no hay base
+    /// que sirva, la arma entera.
+    pub fn actualizar(&mut self) -> Indice {
+        match self.base.clone() {
+            Some(base) => cambios::armar_capa(base, &self.volumenes, &mut self.tocados, self.separador),
+            None => self.armar(),
+        }
+    }
+
+    /// Un volumen nuevo o releído no tiene sus ids en la base: hay que
+    /// armarla entera otra vez.
+    fn olvidar_base(&mut self) {
+        self.base = None;
+        self.tocados.clear();
     }
 }
 
@@ -173,18 +213,41 @@ impl Volumen {
         Self { raiz: raiz.to_string(), clave_raiz, entradas: FxHashMap::default(), marca: None }
     }
 
-    fn poner(&mut self, e: EntradaNueva) {
+    /// Devuelve qué entrada de la base deja de valer, si había una.
+    fn poner(&mut self, e: EntradaNueva) -> Option<Tocado> {
         if e.clave == self.clave_raiz {
-            return;
+            return None;
         }
+        let previo = self.entradas.get(&e.clave);
+        let id_base = previo.map_or(NO_EN_BASE, |p| p.id_base);
+        // Si una carpeta cambia de nombre o de lugar, cambia la ruta de todo
+        // lo que contiene; si solo cambió su fecha, no.
+        let subarbol = previo
+            .is_some_and(|p| p.es_carpeta && (p.padre != e.clave_padre || *p.nombre != *e.nombre || !e.es_carpeta));
         let registro = Registro {
             padre: e.clave_padre,
             nombre: e.nombre.into_boxed_str(),
             es_carpeta: e.es_carpeta,
             tamano: if e.es_carpeta { 0 } else { e.tamano },
             modificado: e.modificado,
+            id_base,
         };
         self.entradas.insert(e.clave, registro);
+        Some(Tocado { volumen: 0, clave: e.clave, id_base, subarbol })
+    }
+
+    fn quitar(&mut self, clave: u64) -> Option<Tocado> {
+        let previo = self.entradas.remove(&clave)?;
+        Some(Tocado { volumen: 0, clave, id_base: previo.id_base, subarbol: previo.es_carpeta })
+    }
+
+    /// Anota en cada registro dónde quedó en la base recién armada.
+    fn anotar_ids(&mut self, base: &Base, raiz: u32) {
+        for id in base.subarbol(raiz) {
+            if let Some(registro) = self.entradas.get_mut(&base.clave[id as usize]) {
+                registro.id_base = id;
+            }
+        }
     }
 
     /// Deja solo lo que llega a la raíz subiendo por sus padres.
@@ -197,7 +260,10 @@ impl Volumen {
             let resultado = self.subir(clave, &alcanza, &mut cadena);
             alcanza.extend(cadena.drain(..).map(|c| (c, resultado)));
         }
-        self.entradas.retain(|clave, _| alcanza.get(clave) == Some(&true));
+        self.entradas.retain(|clave, registro| {
+            registro.id_base = NO_EN_BASE;
+            alcanza.get(clave) == Some(&true)
+        });
     }
 
     /// Sube desde `clave` hasta algo ya conocido; deja en `cadena` lo
@@ -220,155 +286,4 @@ impl Volumen {
 }
 
 #[cfg(test)]
-mod pruebas {
-    use super::*;
-
-    fn e(clave: u64, padre: u64, nombre: &str, carpeta: bool, tamano: u64) -> Cambio {
-        Cambio::Poner(EntradaNueva {
-            clave,
-            clave_padre: padre,
-            nombre: nombre.into(),
-            es_carpeta: carpeta,
-            tamano,
-            modificado: 0,
-        })
-    }
-
-    fn catalogo() -> (Catalogo, VolumenId) {
-        let mut c = Catalogo::nuevo('\\');
-        let v = c.abrir_volumen("C:", 5);
-        for cambio in [
-            e(10, 5, "Dev", true, 0),
-            e(20, 10, "src", true, 0),
-            e(30, 20, "main.rs", false, 100),
-            e(40, 5, "a.txt", false, 1),
-        ] {
-            c.aplicar(v, cambio);
-        }
-        (c, v)
-    }
-
-    fn rutas(indice: &Indice) -> Vec<String> {
-        (0..indice.len() as u32).map(|id| indice.ruta_completa(id)).collect()
-    }
-
-    #[test]
-    fn arma_lo_que_tiene() {
-        let (mut c, _) = catalogo();
-        assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt", r"C:\Dev", r"C:\Dev\src", r"C:\Dev\src\main.rs"]);
-    }
-
-    #[test]
-    fn lo_borrado_desaparece_con_todo_su_contenido() {
-        let (mut c, v) = catalogo();
-        c.aplicar(v, Cambio::Quitar(10));
-        assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt"]);
-        // La poda también los saca del catálogo, no solo del índice.
-        assert_eq!(c.entradas(v), 1);
-    }
-
-    #[test]
-    fn renombrar_o_mover_una_carpeta_arrastra_a_sus_hijos() {
-        let (mut c, v) = catalogo();
-        c.aplicar(v, e(20, 5, "fuentes", true, 0));
-        let indice = c.armar();
-        assert!(rutas(&indice).contains(&r"C:\fuentes\main.rs".to_string()));
-        assert_eq!(indice.fila(0).tamano, 101);
-    }
-
-    #[test]
-    fn cambiar_tamano_actualiza_las_carpetas() {
-        let (mut c, v) = catalogo();
-        c.aplicar(v, e(30, 20, "main.rs", false, 900));
-        assert_eq!(c.armar().fila(0).tamano, 901);
-    }
-
-    #[test]
-    fn un_ciclo_no_cuelga_ni_entra() {
-        let (mut c, v) = catalogo();
-        c.aplicar(v, e(60, 61, "x", true, 0));
-        c.aplicar(v, e(61, 60, "y", true, 0));
-        assert_eq!(c.armar().len(), 5);
-    }
-
-    struct Falla;
-
-    impl FuenteVolumen for Falla {
-        fn raiz(&self) -> &str {
-            "D:"
-        }
-        fn clave_raiz(&self) -> u64 {
-            5
-        }
-        fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
-            destino(EntradaNueva {
-                clave: 6,
-                clave_padre: 5,
-                nombre: "x".into(),
-                es_carpeta: false,
-                tamano: 0,
-                modificado: 0,
-            });
-            Err(ErrorFuente::SinPermiso("D:".into()))
-        }
-        fn vigilar(&self) -> Result<Box<dyn flashfind_dominio::VigilanteCambios>, ErrorFuente> {
-            Err(ErrorFuente::SinPermiso("D:".into()))
-        }
-    }
-
-    #[test]
-    fn una_fuente_que_falla_no_da_lectura() {
-        assert!(Catalogo::leer(&Falla).is_err());
-    }
-
-    #[test]
-    fn reemplazar_cambia_todo_el_volumen() {
-        let (mut c, v) = catalogo();
-        let mut otro = Catalogo::nuevo('\\');
-        let w = otro.abrir_volumen("C:", 5);
-        otro.aplicar(w, e(70, 5, "solo.txt", false, 3));
-        c.reemplazar(v, Lectura(otro.volumenes.remove(w)));
-        assert_eq!(rutas(&c.armar()), ["C:", r"C:\solo.txt"]);
-    }
-
-    fn guardado(c: &Catalogo) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        c.guardar(&mut bytes).unwrap();
-        bytes
-    }
-
-    #[test]
-    fn lo_guardado_vuelve_igual_con_su_marca() {
-        let (mut c, v) = catalogo();
-        c.aplicar(v, e(50, 10, "ñandú ü.txt", false, 7));
-        c.marcar(v, Some(vec![1, 2, 3]));
-        let sin_marca = c.abrir_volumen("D:", 9);
-        c.aplicar(sin_marca, e(60, 9, "d.txt", false, 2));
-
-        let leido = Catalogo::leer_guardado(&mut guardado(&c).as_slice()).unwrap();
-        assert_eq!(leido.separador, '\\');
-        assert_eq!(leido.volumenes[0].marca(), Some(&[1u8, 2, 3][..]));
-        assert_eq!(leido.volumenes[1].marca(), None);
-
-        let mut otro = Catalogo::nuevo(leido.separador);
-        leido.volumenes.into_iter().for_each(|l| {
-            otro.agregar(l);
-        });
-        assert_eq!(rutas(&otro.armar()), rutas(&c.armar()));
-    }
-
-    #[test]
-    fn un_archivo_cortado_danado_o_de_otra_version_no_se_usa() {
-        let (c, _) = catalogo();
-        let bueno = guardado(&c);
-        let leer = |bytes: &[u8]| Catalogo::leer_guardado(&mut &bytes[..]).is_ok();
-        assert!(leer(&bueno));
-        assert!(!leer(&bueno[..bueno.len() - 3]), "cortado");
-        for posicion in [0, 5, 20, bueno.len() / 2, bueno.len() - 1] {
-            let mut danado = bueno.clone();
-            danado[posicion] ^= 0x40;
-            assert!(!leer(&danado), "byte {posicion} cambiado");
-        }
-        assert!(!leer(b""), "vacío");
-    }
-}
+mod pruebas;

@@ -1,6 +1,7 @@
 //! Búsqueda: filtra todo el índice en paralelo y ordena solo la página que se ve.
 
 mod filtro;
+mod mezcla;
 mod orden;
 
 use flashfind_dominio::{Consulta, ErrorConsulta, OpcionesBusqueda};
@@ -31,20 +32,29 @@ pub struct Resultados {
 
 pub fn buscar(indice: &Indice, peticion: &Peticion) -> Result<Resultados, ErrorConsulta> {
     let filtro = Filtro::compilar(peticion.consulta, peticion.opciones, indice.separador())?;
-    let coinciden: Vec<IdEntrada> = (0..indice.len() as IdEntrada)
+    let (base, capa) = (&*indice.base, &indice.capa);
+    let de_base: Vec<IdEntrada> = (0..base.len() as IdEntrada)
         .into_par_iter()
-        .map_init(String::new, |ruta, id| filtro.coincide(indice, id, ruta).then_some(id))
+        .map_init(String::new, |ruta, id| (!capa.quitado(id) && filtro.coincide(base, id, ruta)).then_some(id))
         .flatten()
         .collect();
+    let mut ruta = String::new();
+    let de_capa: Vec<IdEntrada> = indice.capa_ids().filter(|&id| filtro.coincide(indice, id, &mut ruta)).collect();
 
-    let total = coinciden.len();
-    let clave = orden::Clave {
-        indice,
+    let total = de_base.len() + de_capa.len();
+    let criterio = orden::Criterio {
         orden: peticion.orden,
+        direccion: peticion.direccion,
         aguja: filtro.aguja_principal(),
         minusculas: filtro.en_minusculas(),
     };
-    let ids = orden::pagina(coinciden, &clave, peticion.direccion, peticion.desde, peticion.cuantos);
+    let ids = if de_capa.is_empty() {
+        orden::pagina(de_base, base, &criterio, peticion.desde, peticion.cuantos)
+    } else {
+        let fin = peticion.desde.saturating_add(peticion.cuantos);
+        let primeros_de_base = orden::pagina(de_base, base, &criterio, 0, fin);
+        mezcla::pagina(indice, &criterio, &primeros_de_base, de_capa, peticion.desde, peticion.cuantos)
+    };
     Ok(Resultados { total, ids })
 }
 

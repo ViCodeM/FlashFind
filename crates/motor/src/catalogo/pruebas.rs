@@ -1,0 +1,150 @@
+use super::*;
+
+fn e(clave: u64, padre: u64, nombre: &str, carpeta: bool, tamano: u64) -> Cambio {
+    Cambio::Poner(EntradaNueva {
+        clave,
+        clave_padre: padre,
+        nombre: nombre.into(),
+        es_carpeta: carpeta,
+        tamano,
+        modificado: 0,
+    })
+}
+
+fn catalogo() -> (Catalogo, VolumenId) {
+    let mut c = Catalogo::nuevo('\\');
+    let v = c.abrir_volumen("C:", 5);
+    for cambio in [
+        e(10, 5, "Dev", true, 0),
+        e(20, 10, "src", true, 0),
+        e(30, 20, "main.rs", false, 100),
+        e(40, 5, "a.txt", false, 1),
+    ] {
+        c.aplicar(v, cambio);
+    }
+    (c, v)
+}
+
+fn rutas(indice: &Indice) -> Vec<String> {
+    (0..indice.len() as u32).map(|id| indice.ruta_completa(id)).collect()
+}
+
+#[test]
+fn arma_lo_que_tiene() {
+    let (mut c, _) = catalogo();
+    assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt", r"C:\Dev", r"C:\Dev\src", r"C:\Dev\src\main.rs"]);
+}
+
+#[test]
+fn lo_borrado_desaparece_con_todo_su_contenido() {
+    let (mut c, v) = catalogo();
+    c.aplicar(v, Cambio::Quitar(10));
+    assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt"]);
+    // La poda también los saca del catálogo, no solo del índice.
+    assert_eq!(c.entradas(v), 1);
+}
+
+#[test]
+fn renombrar_o_mover_una_carpeta_arrastra_a_sus_hijos() {
+    let (mut c, v) = catalogo();
+    c.aplicar(v, e(20, 5, "fuentes", true, 0));
+    let indice = c.armar();
+    assert!(rutas(&indice).contains(&r"C:\fuentes\main.rs".to_string()));
+    assert_eq!(indice.fila(0).tamano, 101);
+}
+
+#[test]
+fn cambiar_tamano_actualiza_las_carpetas() {
+    let (mut c, v) = catalogo();
+    c.aplicar(v, e(30, 20, "main.rs", false, 900));
+    assert_eq!(c.armar().fila(0).tamano, 901);
+}
+
+#[test]
+fn un_ciclo_no_cuelga_ni_entra() {
+    let (mut c, v) = catalogo();
+    c.aplicar(v, e(60, 61, "x", true, 0));
+    c.aplicar(v, e(61, 60, "y", true, 0));
+    assert_eq!(c.armar().len(), 5);
+}
+
+struct Falla;
+
+impl FuenteVolumen for Falla {
+    fn raiz(&self) -> &str {
+        "D:"
+    }
+    fn clave_raiz(&self) -> u64 {
+        5
+    }
+    fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
+        destino(EntradaNueva {
+            clave: 6,
+            clave_padre: 5,
+            nombre: "x".into(),
+            es_carpeta: false,
+            tamano: 0,
+            modificado: 0,
+        });
+        Err(ErrorFuente::SinPermiso("D:".into()))
+    }
+    fn vigilar(&self) -> Result<Box<dyn flashfind_dominio::VigilanteCambios>, ErrorFuente> {
+        Err(ErrorFuente::SinPermiso("D:".into()))
+    }
+}
+
+#[test]
+fn una_fuente_que_falla_no_da_lectura() {
+    assert!(Catalogo::leer(&Falla).is_err());
+}
+
+#[test]
+fn reemplazar_cambia_todo_el_volumen() {
+    let (mut c, v) = catalogo();
+    let mut otro = Catalogo::nuevo('\\');
+    let w = otro.abrir_volumen("C:", 5);
+    otro.aplicar(w, e(70, 5, "solo.txt", false, 3));
+    c.reemplazar(v, Lectura(otro.volumenes.remove(w)));
+    assert_eq!(rutas(&c.armar()), ["C:", r"C:\solo.txt"]);
+}
+
+fn guardado(c: &Catalogo) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    c.guardar(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn lo_guardado_vuelve_igual_con_su_marca() {
+    let (mut c, v) = catalogo();
+    c.aplicar(v, e(50, 10, "ñandú ü.txt", false, 7));
+    c.marcar(v, Some(vec![1, 2, 3]));
+    let sin_marca = c.abrir_volumen("D:", 9);
+    c.aplicar(sin_marca, e(60, 9, "d.txt", false, 2));
+
+    let leido = Catalogo::leer_guardado(&mut guardado(&c).as_slice()).unwrap();
+    assert_eq!(leido.separador, '\\');
+    assert_eq!(leido.volumenes[0].marca(), Some(&[1u8, 2, 3][..]));
+    assert_eq!(leido.volumenes[1].marca(), None);
+
+    let mut otro = Catalogo::nuevo(leido.separador);
+    leido.volumenes.into_iter().for_each(|l| {
+        otro.agregar(l);
+    });
+    assert_eq!(rutas(&otro.armar()), rutas(&c.armar()));
+}
+
+#[test]
+fn un_archivo_cortado_danado_o_de_otra_version_no_se_usa() {
+    let (c, _) = catalogo();
+    let bueno = guardado(&c);
+    let leer = |bytes: &[u8]| Catalogo::leer_guardado(&mut &bytes[..]).is_ok();
+    assert!(leer(&bueno));
+    assert!(!leer(&bueno[..bueno.len() - 3]), "cortado");
+    for posicion in [0, 5, 20, bueno.len() / 2, bueno.len() - 1] {
+        let mut danado = bueno.clone();
+        danado[posicion] ^= 0x40;
+        assert!(!leer(&danado), "byte {posicion} cambiado");
+    }
+    assert!(!leer(b""), "vacío");
+}

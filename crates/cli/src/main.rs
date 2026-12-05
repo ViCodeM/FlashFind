@@ -108,11 +108,18 @@ fn avisar_en_segundo_plano(eventos: Receiver<Evento>) {
 fn describir(evento: &Evento) -> String {
     match evento {
         Evento::Actualizado { entradas, cambios, duracion } => format!(
-            "{} cambios aplicados; {} entradas (rearmado en {})",
+            "{} cambios aplicados; {} entradas (visible en {})",
             formato::miles(*cambios as u64),
             formato::miles(*entradas as u64),
             formato::duracion(*duracion)
         ),
+        Evento::BaseRearmada { entradas, duracion } => {
+            format!(
+                "índice reorganizado: {} entradas en {}",
+                formato::miles(*entradas as u64),
+                formato::duracion(*duracion)
+            )
+        }
         Evento::VigilanciaCaida { volumen, motivo } => {
             format!("{volumen}: se perdió la vigilancia ({motivo}); recuperando")
         }

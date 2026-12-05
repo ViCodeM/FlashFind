@@ -1,11 +1,11 @@
 use rustc_hash::FxHashMap;
 
 use super::arbol::{Crudo, armar};
-use super::{HUERFANA, Indice, SIN_PADRE};
+use super::{Base, HUERFANA, SIN_PADRE};
 use crate::texto_en_bloque::TextoEnBloque;
 
 /// Junta las entradas de uno o varios volúmenes, en el orden que lleguen, y
-/// arma el [`Indice`] al final.
+/// arma la [`Base`] del índice al final.
 pub(crate) struct ConstructorIndice {
     crudo: Crudo,
     clave_padre: Vec<u64>,
@@ -22,7 +22,7 @@ impl ConstructorIndice {
     /// Lo que se agregue después pertenece a este volumen.
     pub fn abrir_volumen(&mut self, raiz: &str, clave_raiz: u64) {
         let volumen = self.claves.len() as u16;
-        let posicion = self.crudo.empujar(raiz, true, 0, 0);
+        let posicion = self.crudo.empujar(clave_raiz, raiz, true, 0, 0);
         self.clave_padre.push(clave_raiz);
         self.volumen_de.push(volumen);
         self.crudo.raices.push(posicion);
@@ -41,13 +41,13 @@ impl ConstructorIndice {
         modificado: i64,
     ) {
         let volumen = self.claves.len() - 1;
-        let posicion = self.crudo.empujar(nombre, es_carpeta, tamano, modificado);
+        let posicion = self.crudo.empujar(clave, nombre, es_carpeta, tamano, modificado);
         self.clave_padre.push(clave_padre);
         self.volumen_de.push(volumen as u16);
         self.claves[volumen].insert(clave, posicion);
     }
 
-    pub fn finalizar(self) -> Indice {
+    pub fn finalizar(self) -> Base {
         let padres = self.resolver_padres();
         armar(self.crudo, padres)
     }
@@ -77,12 +77,14 @@ impl Crudo {
             tamano: Vec::new(),
             modificado: Vec::new(),
             carpeta: Vec::new(),
+            clave: Vec::new(),
             raices: Vec::new(),
         }
     }
 
-    fn empujar(&mut self, nombre: &str, es_carpeta: bool, tamano: u64, modificado: i64) -> u32 {
+    fn empujar(&mut self, clave: u64, nombre: &str, es_carpeta: bool, tamano: u64, modificado: i64) -> u32 {
         let posicion = self.nombres.agregar(nombre);
+        self.clave.push(clave);
         self.nombres_min.agregar(&nombre.to_lowercase());
         self.carpeta.push(es_carpeta);
         self.tamano.push(if es_carpeta { 0 } else { tamano });

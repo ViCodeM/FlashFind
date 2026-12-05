@@ -121,7 +121,7 @@ fn guardando_en(ruta: &Path) -> Opciones {
 
 fn nombres(indexador: &Indexador) -> Vec<String> {
     let indice = indexador.indice();
-    (1..indice.len() as u32).map(|id| indice.fila(id).nombre.to_string()).collect()
+    indice.ids().filter(|&id| id != 0).map(|id| indice.fila(id).nombre.to_string()).collect()
 }
 
 /// Espera (con tope, solo en pruebas) el siguiente evento que cumpla.

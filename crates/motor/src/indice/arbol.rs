@@ -4,7 +4,7 @@
 
 use rayon::prelude::*;
 
-use super::{HUERFANA, Indice, SIN_PADRE, SIN_RUTA};
+use super::{Base, Entradas, HUERFANA, SIN_PADRE, SIN_RUTA};
 use crate::texto_en_bloque::TextoEnBloque;
 
 /// Columnas tal como llegaron de las fuentes.
@@ -15,10 +15,12 @@ pub(super) struct Crudo {
     pub tamano: Vec<u64>,
     pub modificado: Vec<i64>,
     pub carpeta: Vec<bool>,
+    pub clave: Vec<u64>,
+    /// Posición cruda de la raíz de cada volumen, en orden de volumen.
     pub raices: Vec<u32>,
 }
 
-pub(super) fn armar(crudo: Crudo, padres: Vec<u32>) -> Indice {
+pub(super) fn armar(crudo: Crudo, padres: Vec<u32>) -> Base {
     let por_nombre = ordenar_por_nombre(&crudo);
     let preorden = recorrer_preorden(&padres, &por_nombre);
 
@@ -80,14 +82,14 @@ fn recorrer_preorden(padres: &[u32], por_nombre: &[u32]) -> Vec<u32> {
     orden
 }
 
-fn copiar_en_preorden(crudo: &Crudo, padres: &[u32], preorden: &[u32], rango_crudo: &[u32]) -> Indice {
+fn copiar_en_preorden(crudo: &Crudo, padres: &[u32], preorden: &[u32], rango_crudo: &[u32]) -> Base {
     let n = preorden.len();
     let mut nuevo_id = vec![SIN_PADRE; padres.len()];
     for (nuevo, &viejo) in preorden.iter().enumerate() {
         nuevo_id[viejo as usize] = nuevo as u32;
     }
 
-    let mut indice = Indice::vacio(n, crudo.separador);
+    let mut indice = Base::vacia(n, crudo.separador);
     let mut ruta = String::new();
     for &viejo in preorden {
         let v = viejo as usize;
@@ -99,16 +101,18 @@ fn copiar_en_preorden(crudo: &Crudo, padres: &[u32], preorden: &[u32], rango_cru
         indice.modificado.push(crudo.modificado[v]);
         indice.carpeta.push(crudo.carpeta[v]);
         indice.rango_nombre.push(rango_crudo[v]);
+        indice.clave.push(crudo.clave[v]);
         indice.ruta_de.push(SIN_RUTA);
         if crudo.carpeta[v] {
             guardar_ruta_de_carpeta(&mut indice, id, &mut ruta);
         }
     }
+    indice.raiz_de_volumen = crudo.raices.iter().map(|&r| nuevo_id[r as usize]).collect();
     indice
 }
 
-impl Indice {
-    fn vacio(n: usize, separador: char) -> Self {
+impl Base {
+    fn vacia(n: usize, separador: char) -> Self {
         Self {
             nombres: TextoEnBloque::con_capacidad(n, 0),
             nombres_min: TextoEnBloque::con_capacidad(n, 0),
@@ -117,6 +121,8 @@ impl Indice {
             modificado: Vec::with_capacity(n),
             carpeta: Vec::with_capacity(n),
             rango_nombre: Vec::with_capacity(n),
+            clave: Vec::with_capacity(n),
+            raiz_de_volumen: Vec::new(),
             rutas: TextoEnBloque::default(),
             rutas_min: TextoEnBloque::default(),
             ruta_de: Vec::with_capacity(n),
@@ -125,7 +131,7 @@ impl Indice {
     }
 }
 
-fn guardar_ruta_de_carpeta(indice: &mut Indice, id: u32, ruta: &mut String) {
+fn guardar_ruta_de_carpeta(indice: &mut Base, id: u32, ruta: &mut String) {
     indice.escribir_ruta(id, false, ruta);
     let posicion = indice.rutas.agregar(ruta);
     indice.escribir_ruta(id, true, ruta);
@@ -135,7 +141,7 @@ fn guardar_ruta_de_carpeta(indice: &mut Indice, id: u32, ruta: &mut String) {
 
 /// En preorden los descendientes van después de su carpeta: recorriendo al
 /// revés, cada carpeta ya tiene su total cuando se lo pasa a su padre.
-fn sumar_tamano_de_carpetas(indice: &mut Indice) {
+fn sumar_tamano_de_carpetas(indice: &mut Base) {
     for id in (0..indice.len()).rev() {
         let padre = indice.padre[id];
         if padre != SIN_PADRE {
@@ -147,8 +153,9 @@ fn sumar_tamano_de_carpetas(indice: &mut Indice) {
 
 #[cfg(test)]
 mod pruebas {
-    use super::super::unir_ruta;
-    use super::*;
+    use std::sync::Arc;
+
+    use super::super::{Capa, Indice, unir_ruta};
     use crate::indice::ConstructorIndice;
 
     fn indice_de_prueba() -> Indice {
@@ -161,7 +168,7 @@ mod pruebas {
         c.agregar(11, 5, "a.txt", false, 7, 0);
         c.agregar(40, 999, "huerfano.txt", false, 1, 0);
         c.agregar(31, 20, "Lib.rs", false, 50, 0);
-        c.finalizar()
+        Indice::nuevo(Arc::new(c.finalizar()), Capa::vacia('\\'))
     }
 
     #[test]
@@ -185,6 +192,17 @@ mod pruebas {
         let fila = indice.fila(4);
         assert_eq!((fila.nombre, fila.carpeta, fila.es_carpeta), ("Lib.rs", r"C:\Dev\src", false));
         assert_eq!(indice.fila(0).carpeta, "");
+    }
+
+    #[test]
+    fn sabe_donde_termina_cada_carpeta_y_cada_volumen() {
+        let indice = indice_de_prueba();
+        let base = &indice.base;
+        assert_eq!(base.subarbol(2), 2..6, "Dev");
+        assert_eq!(base.subarbol(3), 3..6, "src");
+        assert_eq!(base.subarbol(1), 1..2, "a.txt");
+        assert_eq!(base.raiz_de_volumen, [0]);
+        assert_eq!(base.clave[4], 31);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use flashfind_dominio::{Ambito, Condicion, Consulta, ErrorConsulta, Expresion, O
 use memchr::memmem::Finder;
 use regex::{Regex, RegexBuilder};
 
-use crate::indice::{IdEntrada, Indice};
+use crate::indice::{Entradas, IdEntrada};
 
 pub(super) struct Filtro {
     raiz: Option<Nodo>,
@@ -31,15 +31,15 @@ enum Hoja {
 
 /// Lo que se va sabiendo de una entrada mientras se evalúa; la ruta solo se
 /// arma si alguna condición la pide.
-struct Candidato<'a> {
-    indice: &'a Indice,
+struct Candidato<'a, E: ?Sized> {
+    indice: &'a E,
     id: IdEntrada,
     minusculas: bool,
     ruta: &'a mut String,
     ruta_lista: bool,
 }
 
-impl Candidato<'_> {
+impl<E: Entradas + ?Sized> Candidato<'_, E> {
     /// Nombre o ruta, en minúsculas si la búsqueda no distingue mayúsculas
     /// (las expresiones regulares también ignoran mayúsculas en ese caso).
     fn texto(&mut self, ambito: Ambito) -> &str {
@@ -66,7 +66,7 @@ impl Filtro {
     }
 
     /// `ruta` es un espacio de trabajo reutilizable por hilo.
-    pub fn coincide(&self, indice: &Indice, id: IdEntrada, ruta: &mut String) -> bool {
+    pub fn coincide<E: Entradas + ?Sized>(&self, indice: &E, id: IdEntrada, ruta: &mut String) -> bool {
         let Some(raiz) = &self.raiz else { return true };
         let mut candidato = Candidato { indice, id, minusculas: self.minusculas, ruta, ruta_lista: false };
         raiz.evaluar(&mut candidato)
@@ -83,7 +83,7 @@ impl Filtro {
 }
 
 impl Nodo {
-    fn evaluar(&self, c: &mut Candidato) -> bool {
+    fn evaluar<E: Entradas + ?Sized>(&self, c: &mut Candidato<E>) -> bool {
         match self {
             Nodo::Y(hijos) => hijos.iter().all(|h| h.evaluar(c)),
             Nodo::O(hijos) => hijos.iter().any(|h| h.evaluar(c)),
@@ -113,13 +113,12 @@ impl Nodo {
 }
 
 impl Hoja {
-    fn evaluar(&self, c: &mut Candidato) -> bool {
-        let i = c.id as usize;
+    fn evaluar<E: Entradas + ?Sized>(&self, c: &mut Candidato<E>) -> bool {
         match self {
-            Hoja::Tamano(rango) => rango.contiene(c.indice.tamano[i]),
-            Hoja::Fecha(rango) => rango.contiene(c.indice.modificado[i]),
-            Hoja::Tipo(TipoEntrada::Carpeta) => c.indice.carpeta[i],
-            Hoja::Tipo(TipoEntrada::Archivo) => !c.indice.carpeta[i],
+            Hoja::Tamano(rango) => rango.contiene(c.indice.tamano(c.id)),
+            Hoja::Fecha(rango) => rango.contiene(c.indice.modificado(c.id)),
+            Hoja::Tipo(TipoEntrada::Carpeta) => c.indice.es_carpeta(c.id),
+            Hoja::Tipo(TipoEntrada::Archivo) => !c.indice.es_carpeta(c.id),
             Hoja::Extension(lista) => {
                 extension(c.indice.nombre_en(c.id, true)).is_some_and(|e| lista.iter().any(|x| x == e))
             }

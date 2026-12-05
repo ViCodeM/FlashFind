@@ -25,6 +25,8 @@ pub use guardian::Resultado as ResultadoGuardar;
 pub enum Evento {
     /// Se aplicaron cambios y ya está publicado el índice nuevo.
     Actualizado { entradas: usize, cambios: usize, duracion: Duration },
+    /// La capa de cambios se fundió en una base nueva, en segundo plano.
+    BaseRearmada { entradas: usize, duracion: Duration },
     /// La vigilancia de un volumen se cayó; se intenta recuperar.
     VigilanciaCaida { volumen: String, motivo: String },
     /// Se siguió desde la última marca, sin releer el volumen.
@@ -94,12 +96,14 @@ impl Indexador {
         let guardian = opciones.archivo.map(|ruta| {
             guardian::iniciar(ruta, Arc::clone(&catalogo), opciones.cambios_para_guardar, emisor_eventos.clone())
         });
-        // Cada vigilancia aplica primero lo que cambió con el programa cerrado,
-        // así el primer índice publicado ya está al día.
+        // La base se arma antes de vigilar: lo que cambió con el programa
+        // cerrado entra encima, en la capa, y el primer índice publicado ya
+        // está al día sin armar todo dos veces.
+        bloquear(&catalogo).armar();
         for (volumen, fuente) in volumenes {
             vigilancia::iniciar(volumen, fuente, Arc::clone(&catalogo), rearmar.clone(), emisor_eventos.clone());
         }
-        let indice = Arc::new(bloquear(&catalogo).armar());
+        let indice = Arc::new(bloquear(&catalogo).actualizar());
         *publicado.write().unwrap_or_else(PoisonError::into_inner) = indice;
         Arranque { indexador: Self { publicado, guardian }, eventos, cargas, avisos }
     }

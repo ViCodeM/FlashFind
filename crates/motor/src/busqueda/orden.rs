@@ -4,7 +4,7 @@
 use memchr::memmem;
 use rayon::prelude::*;
 
-use crate::indice::{IdEntrada, Indice};
+use crate::indice::{Base, Entradas, IdEntrada};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Orden {
@@ -24,36 +24,48 @@ pub enum Direccion {
     Descendente,
 }
 
-pub(super) struct Clave<'a> {
-    pub indice: &'a Indice,
+/// Cómo ordenar una búsqueda: lo que se pidió y lo que hace falta para medir
+/// la relevancia.
+#[derive(Clone, Copy)]
+pub(super) struct Criterio<'a> {
     pub orden: Orden,
+    pub direccion: Direccion,
     pub aguja: Option<&'a [u8]>,
     pub minusculas: bool,
 }
 
-impl Clave<'_> {
-    fn de(&self, id: IdEntrada) -> (u64, u64) {
-        let i = id as usize;
-        let nombre = self.indice.rango_nombre[i] as u64;
+impl Criterio<'_> {
+    /// Lo que no es nombre ni ruta, reducido a un número que ordena igual.
+    pub fn numero<E: Entradas + ?Sized>(&self, entradas: &E, id: IdEntrada) -> u64 {
         match self.orden {
-            Orden::Relevancia if self.aguja.is_none() => (0, nombre),
+            Orden::Relevancia if self.aguja.is_none() => 0,
             Orden::Relevancia => {
-                let texto = self.indice.nombre_en(id, self.minusculas).as_bytes();
+                let texto = entradas.nombre_en(id, self.minusculas).as_bytes();
                 let largo = texto.len().min(u32::MAX as usize) as u64;
-                ((puntaje(texto, self.aguja) << 32) | largo, nombre)
+                (puntaje(texto, self.aguja) << 32) | largo
             }
+            Orden::Nombre | Orden::Ruta => 0,
+            Orden::Tamano => entradas.tamano(id),
+            // Voltear el bit de signo deja los i64 en orden como u64.
+            Orden::Fecha => (entradas.modificado(id) as u64) ^ (1 << 63),
+        }
+    }
+
+    /// En la base todo se reduce a números: el orden por nombre ya está
+    /// calculado y el id ya ordena por ruta.
+    fn clave_en_base(&self, base: &Base, id: IdEntrada) -> (u64, u64) {
+        let nombre = base.rango_nombre[id as usize] as u64;
+        match self.orden {
             Orden::Nombre => (nombre, 0),
             Orden::Ruta => (id as u64, 0),
-            Orden::Tamano => (self.indice.tamano[i], nombre),
-            // Voltear el bit de signo deja los i64 en orden como u64.
-            Orden::Fecha => ((self.indice.modificado[i] as u64) ^ (1 << 63), nombre),
+            _ => (self.numero(base, id), nombre),
         }
     }
 }
 
 /// 0 igual (o igual sin extensión), 1 empieza así, 2 empieza una palabra,
 /// 3 está en medio.
-fn puntaje(nombre: &[u8], aguja: Option<&[u8]>) -> u64 {
+pub(super) fn puntaje(nombre: &[u8], aguja: Option<&[u8]>) -> u64 {
     let Some(aguja) = aguja.filter(|a| !a.is_empty()) else {
         return 0;
     };
@@ -70,11 +82,11 @@ fn puntaje(nombre: &[u8], aguja: Option<&[u8]>) -> u64 {
     }
 }
 
-/// Ordena solo lo necesario para la página pedida y la devuelve.
+/// Ordena solo lo necesario para la página pedida (ids de la base) y la devuelve.
 pub(super) fn pagina(
     ids: Vec<IdEntrada>,
-    clave: &Clave,
-    direccion: Direccion,
+    base: &Base,
+    criterio: &Criterio,
     desde: usize,
     cuantos: usize,
 ) -> Vec<IdEntrada> {
@@ -82,11 +94,11 @@ pub(super) fn pagina(
     if desde >= fin {
         return Vec::new();
     }
-    let voltear = direccion == Direccion::Descendente;
+    let voltear = criterio.direccion == Direccion::Descendente;
     let mut con_clave: Vec<((u64, u64), IdEntrada)> = ids
         .into_par_iter()
         .map(|id| {
-            let (a, b) = clave.de(id);
+            let (a, b) = criterio.clave_en_base(base, id);
             (if voltear { (!a, !b) } else { (a, b) }, id)
         })
         .collect();

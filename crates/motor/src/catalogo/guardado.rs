@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 
 use rustc_hash::FxHashMap;
 
-use super::{Lectura, Registro, Volumen};
+use super::{Lectura, NO_EN_BASE, Registro, Volumen};
 
 const MAGIA: &[u8; 5] = b"FFCAT";
 /// Cambia si cambia el formato: un archivo de otra versión se ignora.
@@ -103,6 +103,7 @@ fn leer_volumen(r: &mut impl Read) -> io::Result<Volumen> {
                 let largo = u16::from_le_bytes(leer_arreglo(r)?);
                 texto_de(leer_bytes(r, u32::from(largo))?)?.into_boxed_str()
             },
+            id_base: NO_EN_BASE,
         };
         entradas.insert(clave, registro);
     }
