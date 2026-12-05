@@ -266,6 +266,7 @@ version = "0.1.0"
 dependencies = [
  "flashfind-dominio",
  "flashfind-motor",
+ "tempfile",
 ]
 
 [[package]]

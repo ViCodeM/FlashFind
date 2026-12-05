@@ -14,6 +14,12 @@ const QUIETUD: Duration = Duration::from_millis(100);
 /// Aunque sigan llegando cambios, no se espera más que esto para mostrarlos.
 const ESPERA_MAXIMA: Duration = Duration::from_secs(1);
 
+struct Armado {
+    catalogo: Arc<Mutex<Catalogo>>,
+    publicado: Arc<Publicado>,
+    eventos: Sender<Evento>,
+}
+
 /// Devuelve por dónde avisarle cuántos cambios se aplicaron al catálogo.
 pub(crate) fn iniciar(
     catalogo: Arc<Mutex<Catalogo>>,
@@ -21,21 +27,24 @@ pub(crate) fn iniciar(
     eventos: Sender<Evento>,
 ) -> Sender<usize> {
     let (emisor, avisos) = channel();
+    let armado = Armado { catalogo, publicado, eventos };
     let hilo = std::thread::Builder::new().name("rearmar índice".into());
-    let lanzado = hilo.spawn(move || rearmar(&avisos, &catalogo, &publicado, &eventos));
+    let lanzado = hilo.spawn(move || armado.correr(&avisos));
     // Sin este hilo el índice no se actualizaría: es un fallo del sistema, no del usuario.
     lanzado.expect("no se pudo crear el hilo que rearma el índice");
     emisor
 }
 
-fn rearmar(avisos: &Receiver<usize>, catalogo: &Mutex<Catalogo>, publicado: &Publicado, eventos: &Sender<Evento>) {
-    while let Ok(primero) = avisos.recv() {
-        let cambios = primero + juntar_seguidos(avisos);
-        let inicio = Instant::now();
-        let indice = Arc::new(bloquear(catalogo).armar());
-        let entradas = indice.len();
-        *publicado.write().unwrap_or_else(PoisonError::into_inner) = indice;
-        let _ = eventos.send(Evento::Actualizado { entradas, cambios, duracion: inicio.elapsed() });
+impl Armado {
+    fn correr(&self, avisos: &Receiver<usize>) {
+        while let Ok(primero) = avisos.recv() {
+            let cambios = primero + juntar_seguidos(avisos);
+            let inicio = Instant::now();
+            let indice = Arc::new(bloquear(&self.catalogo).armar());
+            let entradas = indice.len();
+            *self.publicado.write().unwrap_or_else(PoisonError::into_inner) = indice;
+            let _ = self.eventos.send(Evento::Actualizado { entradas, cambios, duracion: inicio.elapsed() });
+        }
     }
 }
 

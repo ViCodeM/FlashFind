@@ -7,8 +7,9 @@ use flashfind_dominio::{Cambio, ErrorFuente, VigilanteCambios};
 
 use crate::diario::{Accion, leer_lote};
 use crate::ensamblador::{Enlaces, clave_de_enlace, entradas_de, es_interno};
+use crate::marca::{PosicionDiario, codificar};
 use crate::registro::{Firmas, leer_registro};
-use crate::win32::{PosicionDiario, leer_diario, leer_registro_mft};
+use crate::win32::{leer_diario, leer_registro_mft};
 
 /// Lo que se lee del diario de una vez.
 const BYTES_POR_LECTURA: usize = 64 * 1024;
@@ -79,22 +80,42 @@ impl VigilanteNtfs {
     }
 }
 
+impl VigilanteNtfs {
+    /// Lee un lote del diario y lo refleja. Devuelve `false` si no había
+    /// nada nuevo (solo posible sin `esperar`).
+    fn leer_un_lote(&mut self, esperar: bool, destino: &mut dyn FnMut(Cambio)) -> Result<bool, ErrorFuente> {
+        let leidos = leer_diario(&self.volumen, self.posicion, &mut self.bufer, esperar)
+            .map_err(|e| ErrorFuente::io(format!("se dejó de leer el diario de {}", self.unidad), e))?;
+        let Some(lote) = leer_lote(&self.bufer[..leidos]) else {
+            return Ok(esperar);
+        };
+        let avanzo = lote.siguiente != self.posicion.siguiente;
+        self.posicion.siguiente = lote.siguiente;
+        for (registro, accion) in lote.acciones {
+            self.reflejar(registro, accion, destino)?;
+        }
+        Ok(avanzo)
+    }
+}
+
 impl VigilanteCambios for VigilanteNtfs {
     fn esperar(&mut self, destino: &mut dyn FnMut(Cambio)) -> Result<(), ErrorFuente> {
-        loop {
-            let leidos = leer_diario(&self.volumen, self.posicion, &mut self.bufer)
-                .map_err(|e| ErrorFuente::io(format!("se dejó de leer el diario de {}", self.unidad), e))?;
-            let Some(lote) = leer_lote(&self.bufer[..leidos]) else {
-                continue;
-            };
-            self.posicion.siguiente = lote.siguiente;
-            if lote.acciones.is_empty() {
-                continue;
-            }
-            for (registro, accion) in lote.acciones {
-                self.reflejar(registro, accion, destino)?;
-            }
-            return Ok(());
+        let mut entrego = false;
+        while !entrego {
+            self.leer_un_lote(true, &mut |cambio| {
+                entrego = true;
+                destino(cambio);
+            })?;
         }
+        Ok(())
+    }
+
+    fn ponerse_al_dia(&mut self, destino: &mut dyn FnMut(Cambio)) -> Result<(), ErrorFuente> {
+        while self.leer_un_lote(false, destino)? {}
+        Ok(())
+    }
+
+    fn marca(&self) -> Option<Vec<u8>> {
+        Some(codificar(self.posicion))
     }
 }

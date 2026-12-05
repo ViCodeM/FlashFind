@@ -22,6 +22,15 @@ pub struct Argumentos {
     /// Solo palabras completas.
     #[arg(long)]
     pub palabra: bool,
+
+    /// Dónde guardar el índice para abrir sin releer el disco.
+    /// De fábrica: en los datos locales del usuario.
+    #[arg(long, value_name = "RUTA")]
+    pub indice: Option<std::path::PathBuf>,
+
+    /// No guarda ni usa el índice guardado: lee todo el disco cada vez.
+    #[arg(long, conflicts_with = "indice")]
+    pub sin_guardar: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -35,6 +44,13 @@ pub enum TipoFuente {
 }
 
 impl Argumentos {
+    pub fn archivo_del_indice(&self) -> Option<std::path::PathBuf> {
+        if self.sin_guardar {
+            return None;
+        }
+        self.indice.clone().or_else(crate::disco::archivo_por_defecto)
+    }
+
     pub fn opciones(&self) -> OpcionesBusqueda {
         OpcionesBusqueda { distinguir_mayusculas: self.mayusculas, palabra_completa: self.palabra }
     }

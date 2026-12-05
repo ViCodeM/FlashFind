@@ -3,6 +3,7 @@
 
 mod argumentos;
 mod consola;
+mod disco;
 mod formato;
 mod fuentes;
 mod unidades;
@@ -12,7 +13,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use clap::Parser;
-use flashfind_indexador::{Arranque, Carga, Evento, Indexador};
+use flashfind_indexador::{Arranque, CAMBIOS_PARA_GUARDAR, Carga, Evento, Indexador, Opciones};
 
 use argumentos::Argumentos;
 
@@ -23,12 +24,34 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let opciones = argumentos.opciones();
-    match &argumentos.buscar {
+    let salida = match &argumentos.buscar {
         Some(texto) => consola::buscar_una_vez(&indexador.indice(), texto, opciones),
         None => {
             avisar_en_segundo_plano(eventos);
             consola::modo_interactivo(&indexador, opciones)
         }
+    };
+    guardar_al_salir(&indexador);
+    salida
+}
+
+/// Lo último se guarda al cerrar: la próxima vez abre sin leer el disco.
+fn guardar_al_salir(indexador: &Indexador) {
+    match indexador.guardar() {
+        Ok(Some(bytes)) => eprintln!("Índice guardado ({}).", formato::tamano(bytes)),
+        Ok(None) => {}
+        Err(motivo) => eprintln!("{motivo}"),
+    }
+    mostrar_uso_del_disco("En total");
+}
+
+fn mostrar_uso_del_disco(cuando: &str) {
+    if let Some(uso) = disco::uso() {
+        eprintln!(
+            "{cuando}, FlashFind leyó {} y escribió {} en disco.",
+            formato::tamano(uso.leidos),
+            formato::tamano(uso.escritos)
+        );
     }
 }
 
@@ -37,7 +60,13 @@ fn indexar(argumentos: &Argumentos) -> Option<(Indexador, Receiver<Evento>)> {
     let pedidos =
         if argumentos.destinos.is_empty() { fuentes::todas_las_unidades() } else { argumentos.destinos.clone() };
     let destinos = pedidos.iter().map(|d| fuentes::destino(d, argumentos.fuente)).collect();
-    let Arranque { indexador, eventos, cargas } = Indexador::iniciar(destinos, std::path::MAIN_SEPARATOR);
+    let opciones = Opciones {
+        separador: std::path::MAIN_SEPARATOR,
+        archivo: argumentos.archivo_del_indice(),
+        cambios_para_guardar: CAMBIOS_PARA_GUARDAR,
+    };
+    let Arranque { indexador, eventos, cargas, avisos } = Indexador::iniciar(destinos, opciones);
+    avisos.iter().for_each(|aviso| eprintln!("{aviso}"));
     cargas.iter().for_each(mostrar_carga);
     if cargas.iter().all(|c| c.fuente.is_none()) {
         return None;
@@ -49,6 +78,7 @@ fn indexar(argumentos: &Argumentos) -> Option<(Indexador, Receiver<Evento>)> {
         formato::duracion(inicio.elapsed()),
         formato::tamano(indice.bytes_en_memoria() as u64),
     );
+    mostrar_uso_del_disco("Al arrancar");
     Some((indexador, eventos))
 }
 
@@ -56,9 +86,10 @@ fn mostrar_carga(carga: &Carga) {
     let avisos = carga.avisos.iter().map(|a| format!(" ({a})")).collect::<String>();
     match carga.fuente {
         Some(fuente) => eprintln!(
-            "{}: {} entradas por {fuente} en {}{avisos}",
+            "{}: {} entradas {} {fuente} en {}{avisos}",
             carga.destino,
             formato::miles(carga.entradas as u64),
+            if carga.retomada { "retomadas del índice guardado con" } else { "leídas por" },
             formato::duracion(carga.duracion),
         ),
         None => eprintln!("{}: no se pudo leer{avisos}", carga.destino),
@@ -83,13 +114,18 @@ fn describir(evento: &Evento) -> String {
             formato::duracion(*duracion)
         ),
         Evento::VigilanciaCaida { volumen, motivo } => {
-            format!("{volumen}: se perdió la vigilancia ({motivo}); releyendo")
+            format!("{volumen}: se perdió la vigilancia ({motivo}); recuperando")
         }
+        Evento::Retomado { volumen } => format!("{volumen}: vigilancia retomada sin releer el disco"),
         Evento::Recargado { volumen, entradas } => {
             format!("{volumen}: releído, {} entradas", formato::miles(*entradas as u64))
         }
         Evento::SinVigilancia { volumen, motivo } => {
             format!("{volumen}: ya no se actualiza solo ({motivo})")
         }
+        Evento::Guardado { bytes, duracion } => {
+            format!("índice guardado ({} en {})", formato::tamano(*bytes), formato::duracion(*duracion))
+        }
+        Evento::NoGuardado { motivo } => motivo.clone(),
     }
 }

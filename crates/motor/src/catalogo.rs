@@ -1,16 +1,28 @@
 //! Catálogo vivo: lo que hay en cada volumen, por clave de la fuente. Recibe
 //! altas y bajas en cualquier orden; de él se arma el [`Indice`] de búsqueda.
 
+mod guardado;
+
+use std::io::{self, Read, Write};
+
 use flashfind_dominio::{Cambio, EntradaNueva, ErrorFuente, FuenteVolumen};
 use rustc_hash::FxHashMap;
 
 use crate::indice::{ConstructorIndice, Indice};
 
+pub use guardado::Guardado;
+
 pub type VolumenId = usize;
+
+/// Lo que vale «hay un volumen entero sin guardar».
+pub const TODO_SIN_GUARDAR: usize = usize::MAX;
 
 pub struct Catalogo {
     separador: char,
     volumenes: Vec<Volumen>,
+    /// Cambios desde la última vez que se guardó. Un volumen leído de cero
+    /// cuenta como [`TODO_SIN_GUARDAR`].
+    sin_guardar: usize,
 }
 
 /// Todo lo que entregó una fuente, listo para entrar al catálogo. Se arma
@@ -21,12 +33,27 @@ impl Lectura {
     pub fn entradas(&self) -> usize {
         self.0.entradas.len()
     }
+
+    pub fn raiz(&self) -> &str {
+        &self.0.raiz
+    }
+
+    /// Hasta dónde llegaba la fuente cuando se guardó. `None` si no se puede retomar.
+    pub fn marca(&self) -> Option<&[u8]> {
+        self.0.marca.as_deref()
+    }
+
+    pub fn claves(&self) -> impl Iterator<Item = u64> + '_ {
+        self.0.entradas.keys().copied()
+    }
 }
 
 struct Volumen {
     raiz: String,
     clave_raiz: u64,
     entradas: FxHashMap<u64, Registro>,
+    /// Hasta dónde ya están aplicados los cambios de la fuente.
+    marca: Option<Box<[u8]>>,
 }
 
 struct Registro {
@@ -40,7 +67,7 @@ struct Registro {
 impl Catalogo {
     /// `separador` es `\` en Windows y `/` en Linux.
     pub fn nuevo(separador: char) -> Self {
-        Self { separador, volumenes: Vec::new() }
+        Self { separador, volumenes: Vec::new(), sin_guardar: 0 }
     }
 
     /// Lee todo lo que entrega la fuente. No toca ningún catálogo.
@@ -51,12 +78,14 @@ impl Catalogo {
     }
 
     pub fn agregar(&mut self, lectura: Lectura) -> VolumenId {
+        self.sin_guardar = TODO_SIN_GUARDAR;
         self.volumenes.push(lectura.0);
         self.volumenes.len() - 1
     }
 
     /// Cambia todo el contenido de un volumen por una lectura nueva.
     pub fn reemplazar(&mut self, volumen: VolumenId, lectura: Lectura) {
+        self.sin_guardar = TODO_SIN_GUARDAR;
         self.volumenes[volumen] = lectura.0;
     }
 
@@ -66,6 +95,7 @@ impl Catalogo {
     }
 
     pub fn aplicar(&mut self, volumen: VolumenId, cambio: Cambio) {
+        self.sin_guardar = self.sin_guardar.saturating_add(1);
         let volumen = &mut self.volumenes[volumen];
         match cambio {
             Cambio::Poner(entrada) => volumen.poner(entrada),
@@ -77,6 +107,50 @@ impl Catalogo {
 
     pub fn entradas(&self, volumen: VolumenId) -> usize {
         self.volumenes[volumen].entradas.len()
+    }
+
+    /// Anota hasta dónde quedaron aplicados los cambios del volumen. Se
+    /// llama con el catálogo ya al día, así lo guardado siempre cuadra.
+    pub fn marcar(&mut self, volumen: VolumenId, marca: Option<Vec<u8>>) {
+        self.volumenes[volumen].marca = marca.map(Vec::into_boxed_slice);
+    }
+
+    pub fn marca(&self, volumen: VolumenId) -> Option<&[u8]> {
+        self.volumenes[volumen].marca.as_deref()
+    }
+
+    pub fn claves(&self, volumen: VolumenId) -> impl Iterator<Item = u64> + '_ {
+        self.volumenes[volumen].entradas.keys().copied()
+    }
+
+    /// Escribe todo el catálogo, con sus marcas, para abrir la próxima vez
+    /// sin releer el disco. No cambia la cuenta de lo que falta guardar: eso
+    /// lo decide quien de verdad lo deja en disco, con [`Catalogo::dar_por_guardado`].
+    pub fn guardar(&self, salida: &mut dyn Write) -> io::Result<()> {
+        guardado::escribir(self.separador, &self.volumenes, salida)
+    }
+
+    /// Cuántos cambios todavía no se guardaron ([`TODO_SIN_GUARDAR`] si hay
+    /// un volumen recién leído). Un cambio de marca solo no cuenta: no vale
+    /// una escritura.
+    pub fn cambios_sin_guardar(&self) -> usize {
+        self.sin_guardar
+    }
+
+    /// Lo que hay ya coincide con lo guardado.
+    pub fn dar_por_guardado(&mut self) {
+        self.sin_guardar = 0;
+    }
+
+    /// La escritura falló: vuelven a quedar pendientes esos cambios.
+    pub fn dar_por_no_guardado(&mut self, cambios: usize) {
+        self.sin_guardar = self.sin_guardar.saturating_add(cambios);
+    }
+
+    /// Lee lo que dejó `guardar`. Falla si el archivo está cortado, dañado
+    /// o es de otra versión.
+    pub fn leer_guardado(entrada: &mut dyn Read) -> io::Result<Guardado> {
+        guardado::leer(entrada)
     }
 
     /// Quita lo que ya no cuelga de su raíz (el contenido de una carpeta
@@ -96,7 +170,7 @@ impl Catalogo {
 
 impl Volumen {
     fn nuevo(raiz: &str, clave_raiz: u64) -> Self {
-        Self { raiz: raiz.to_string(), clave_raiz, entradas: FxHashMap::default() }
+        Self { raiz: raiz.to_string(), clave_raiz, entradas: FxHashMap::default(), marca: None }
     }
 
     fn poner(&mut self, e: EntradaNueva) {
@@ -255,5 +329,46 @@ mod pruebas {
         otro.aplicar(w, e(70, 5, "solo.txt", false, 3));
         c.reemplazar(v, Lectura(otro.volumenes.remove(w)));
         assert_eq!(rutas(&c.armar()), ["C:", r"C:\solo.txt"]);
+    }
+
+    fn guardado(c: &Catalogo) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        c.guardar(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn lo_guardado_vuelve_igual_con_su_marca() {
+        let (mut c, v) = catalogo();
+        c.aplicar(v, e(50, 10, "ñandú ü.txt", false, 7));
+        c.marcar(v, Some(vec![1, 2, 3]));
+        let sin_marca = c.abrir_volumen("D:", 9);
+        c.aplicar(sin_marca, e(60, 9, "d.txt", false, 2));
+
+        let leido = Catalogo::leer_guardado(&mut guardado(&c).as_slice()).unwrap();
+        assert_eq!(leido.separador, '\\');
+        assert_eq!(leido.volumenes[0].marca(), Some(&[1u8, 2, 3][..]));
+        assert_eq!(leido.volumenes[1].marca(), None);
+
+        let mut otro = Catalogo::nuevo(leido.separador);
+        leido.volumenes.into_iter().for_each(|l| {
+            otro.agregar(l);
+        });
+        assert_eq!(rutas(&otro.armar()), rutas(&c.armar()));
+    }
+
+    #[test]
+    fn un_archivo_cortado_danado_o_de_otra_version_no_se_usa() {
+        let (c, _) = catalogo();
+        let bueno = guardado(&c);
+        let leer = |bytes: &[u8]| Catalogo::leer_guardado(&mut &bytes[..]).is_ok();
+        assert!(leer(&bueno));
+        assert!(!leer(&bueno[..bueno.len() - 3]), "cortado");
+        for posicion in [0, 5, 20, bueno.len() / 2, bueno.len() - 1] {
+            let mut danado = bueno.clone();
+            danado[posicion] ^= 0x40;
+            assert!(!leer(&danado), "byte {posicion} cambiado");
+        }
+        assert!(!leer(b""), "vacío");
     }
 }

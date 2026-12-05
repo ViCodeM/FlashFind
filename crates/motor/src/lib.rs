@@ -7,5 +7,5 @@ mod indice;
 mod texto_en_bloque;
 
 pub use busqueda::{Direccion, Orden, Peticion, Resultados, buscar};
-pub use catalogo::{Catalogo, Lectura, VolumenId};
+pub use catalogo::{Catalogo, Guardado, Lectura, TODO_SIN_GUARDAR, VolumenId};
 pub use indice::{Fila, IdEntrada, Indice};

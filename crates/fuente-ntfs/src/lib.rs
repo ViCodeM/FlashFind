@@ -12,6 +12,7 @@ mod bytes;
 mod corridas;
 mod diario;
 mod ensamblador;
+mod marca;
 mod registro;
 #[cfg(windows)]
 mod vigilante;

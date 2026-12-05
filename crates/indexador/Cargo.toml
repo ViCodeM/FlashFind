@@ -9,3 +9,6 @@ license.workspace = true
 [dependencies]
 flashfind-dominio.workspace = true
 flashfind-motor.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

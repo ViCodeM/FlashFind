@@ -13,9 +13,10 @@ use rayon::prelude::*;
 use crate::arranque::{BYTES_ARRANQUE, Geometria, leer_arranque};
 use crate::corridas::Corrida;
 use crate::ensamblador::{Enlaces, Ensamblador, REGISTRO_RAIZ};
+use crate::marca::{EstadoDiario, PosicionDiario, decodificar, enlaces_de, impedimento};
 use crate::registro::{Firmas, RegistroMft, leer_registro};
 use crate::vigilante::VigilanteNtfs;
-use crate::win32::{PosicionDiario, consultar_diario};
+use crate::win32::consultar_diario;
 
 /// Bytes que se leen de una vez: múltiplo de cualquier cluster de NTFS.
 const BLOQUE: u64 = 8 * 1024 * 1024;
@@ -81,6 +82,19 @@ impl FuenteVolumen for FuenteNtfs {
             pendiente.enlaces,
         )))
     }
+
+    fn reanudar(&self, marca: &[u8], claves: &mut dyn Iterator<Item = u64>) -> Result<(), ErrorFuente> {
+        let posicion = decodificar(marca).ok_or_else(|| self.no_soportado("la marca guardada no es válida"))?;
+        let volumen = self.abrir()?;
+        let ahora = self.estado_del_diario(&volumen)?;
+        if let Some(motivo) = impedimento(posicion, &ahora) {
+            return Err(self.no_soportado(motivo));
+        }
+        let bytes_por_registro = self.geometria(&volumen)?.bytes_por_registro as usize;
+        let pendiente = Pendiente { posicion, bytes_por_registro, enlaces: enlaces_de(claves) };
+        *self.pendiente.lock().unwrap_or_else(|e| e.into_inner()) = Some(pendiente);
+        Ok(())
+    }
 }
 
 /// Parte contigua de la MFT en el disco.
@@ -114,6 +128,10 @@ impl FuenteNtfs {
     }
 
     fn posicion_del_diario(&self, volumen: &File) -> Result<PosicionDiario, ErrorFuente> {
+        Ok(self.estado_del_diario(volumen)?.actual)
+    }
+
+    fn estado_del_diario(&self, volumen: &File) -> Result<EstadoDiario, ErrorFuente> {
         // Sin diario no hay cambios en vivo: mejor que decida otra fuente.
         consultar_diario(volumen).map_err(|e| self.no_soportado(&format!("sin diario de cambios (USN): {e}")))
     }

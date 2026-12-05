@@ -14,7 +14,7 @@ pub const REGISTRO_RAIZ: u64 = 5;
 const PRIMER_REGISTRO_DE_USUARIO: u64 = 16;
 /// Para el segundo nombre de un archivo con enlaces duros: no choca con un
 /// número de registro real (que usa 48 bits).
-const DESPLAZAMIENTO_ENLACE: u32 = 48;
+pub(crate) const DESPLAZAMIENTO_ENLACE: u32 = 48;
 
 /// Cuántos nombres tiene cada archivo con enlaces duros (los de un solo
 /// nombre no se anotan): al borrarlo hay que quitar todos.
