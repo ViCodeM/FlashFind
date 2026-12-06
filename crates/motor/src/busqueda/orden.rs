@@ -109,42 +109,75 @@ fn quedarse_con_las_primeras(lista: &mut Vec<ConClave>, n: usize) {
     }
 }
 
-/// Ordena solo lo necesario para la página pedida (ids de la base) y la devuelve.
-pub(super) fn pagina(
-    ids: Vec<IdEntrada>,
+/// Lo que junta cada hilo mientras recorre la base.
+struct Parte {
+    /// Cuántas coincidieron (todas, no solo las que se guardan).
+    total: usize,
+    mejores: Vec<ConClave>,
+    /// Espacio de trabajo para armar rutas, reutilizado en todo el tramo.
+    ruta: String,
+    /// Hasta dónde llega la página: más que eso nunca se guarda.
+    fin: usize,
+    voltear: bool,
+}
+
+impl Parte {
+    fn nueva(fin: usize, voltear: bool) -> Self {
+        Self { total: 0, mejores: Vec::new(), ruta: String::new(), fin, voltear }
+    }
+
+    fn anotar(&mut self, (a, b): (u64, u64), id: IdEntrada) {
+        self.total += 1;
+        if self.fin == 0 {
+            return;
+        }
+        self.mejores.push((if self.voltear { (!a, !b) } else { (a, b) }, id));
+        self.recortar();
+    }
+
+    fn juntar(mut self, mut otra: Parte) -> Self {
+        self.total += otra.total;
+        self.mejores.append(&mut otra.mejores);
+        self.recortar();
+        self
+    }
+
+    /// Recortar de a poco cuesta más que dejar crecer un poco la lista.
+    fn recortar(&mut self) {
+        if self.mejores.len() >= 2 * self.fin.max(MINIMO_POR_HILO) {
+            quedarse_con_las_primeras(&mut self.mejores, self.fin);
+        }
+    }
+}
+
+/// Recorre toda la base en paralelo: cuenta lo que coincide y se queda solo
+/// con las mejores `desde + cuantos`, sin juntar nunca la lista de todas
+/// (con una letra serían cientos de miles: memoria que se pide y se suelta
+/// en cada tecla). Devuelve el total y la página ya ordenada.
+pub(super) fn pagina_de_base(
     base: &Base,
     criterio: &Criterio,
+    coincide: impl Fn(IdEntrada, &mut String) -> bool + Sync,
     desde: usize,
     cuantos: usize,
-) -> Vec<IdEntrada> {
-    let fin = desde.saturating_add(cuantos).min(ids.len());
-    if desde >= fin {
-        return Vec::new();
-    }
+) -> (usize, Vec<IdEntrada>) {
+    let fin = desde.saturating_add(cuantos);
     let voltear = criterio.direccion == Direccion::Descendente;
-    // Cada hilo se queda solo con las mejores `fin` mientras recorre: con una
-    // letra (cientos de miles de resultados) no se arma una lista de todas.
-    let tope = 2 * fin.max(MINIMO_POR_HILO);
-    let mut con_clave: Vec<ConClave> = ids
+    let nueva = || Parte::nueva(fin, voltear);
+    let mut parte = (0..base.len() as IdEntrada)
         .into_par_iter()
-        .fold(Vec::new, |mut parte, id| {
-            let (a, b) = criterio.clave_en_base(base, id);
-            parte.push((if voltear { (!a, !b) } else { (a, b) }, id));
-            if parte.len() >= tope {
-                quedarse_con_las_primeras(&mut parte, fin);
+        .with_min_len(MINIMO_POR_HILO)
+        .fold(nueva, |mut parte, id| {
+            if coincide(id, &mut parte.ruta) {
+                parte.anotar(criterio.clave_en_base(base, id), id);
             }
             parte
         })
-        .reduce(Vec::new, |mut a, mut b| {
-            a.append(&mut b);
-            if a.len() >= tope {
-                quedarse_con_las_primeras(&mut a, fin);
-            }
-            a
-        });
-    quedarse_con_las_primeras(&mut con_clave, fin);
-    con_clave.par_sort_unstable();
-    con_clave[desde..fin].iter().map(|&(_, id)| id).collect()
+        .reduce(nueva, Parte::juntar);
+    quedarse_con_las_primeras(&mut parte.mejores, fin);
+    parte.mejores.sort_unstable();
+    let ids = parte.mejores.iter().skip(desde).map(|&(_, id)| id).collect();
+    (parte.total, ids)
 }
 
 #[cfg(test)]
@@ -160,6 +193,20 @@ mod pruebas {
         assert_eq!(puntaje(b"mi informe.pdf", a), 2);
         assert_eq!(puntaje(b"preinforme.pdf", a), 3);
         assert_eq!(puntaje(b"x", None), 0);
+    }
+
+    /// Con una letra coinciden cientos de miles: cada hilo cuenta todas
+    /// pero nunca guarda más que lo que puede salir en la página.
+    #[test]
+    fn cuenta_todo_pero_no_guarda_todo() {
+        let mut parte = Parte::nueva(50, false);
+        for id in 0..200_000u32 {
+            parte.anotar((u64::from(id % 977), 0), id);
+            assert!(parte.mejores.len() < 2 * MINIMO_POR_HILO, "creció a {}", parte.mejores.len());
+        }
+        assert_eq!(parte.total, 200_000);
+        let sin_pagina = Parte::nueva(0, false).juntar(Parte::nueva(0, false));
+        assert!(sin_pagina.mejores.is_empty());
     }
 
     #[test]

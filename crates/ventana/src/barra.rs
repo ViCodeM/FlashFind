@@ -103,6 +103,7 @@ impl Barra {
                     barra.esconder(window);
                 }
             }),
+            crate::sistema::recorte::vigilar(window, cx),
             cx.observe_window_appearance(window, |barra, window, cx| barra.tema = tema::seguir(window, cx)),
             cx.observe_in(compartido, window, |barra, compartido, window, cx| {
                 barra.recientes = compartido.read(cx).historial.busquedas().to_vec();

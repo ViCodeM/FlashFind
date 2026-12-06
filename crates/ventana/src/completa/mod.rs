@@ -69,6 +69,7 @@ impl Completa {
     ) -> Self {
         let entrada = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar archivos y carpetas"));
         let avisos = vec![
+            crate::sistema::recorte::vigilar(window, cx),
             cx.subscribe_in(&entrada, window, |completa, _, evento: &InputEvent, window, cx| {
                 if matches!(evento, InputEvent::Change) {
                     completa.al_escribir(window, cx);

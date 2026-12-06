@@ -81,6 +81,7 @@ impl Configuracion {
         let actuales = compartido.read(cx).ajustes.elegido().cuantas_recientes.to_string();
         let cuantas = cx.new(|cx| InputState::new(window, cx).placeholder("1–100").default_value(actuales));
         let avisos = vec![
+            crate::sistema::recorte::vigilar(window, cx),
             cx.subscribe_in(&cuantas, window, |c, _, evento: &InputEvent, _, cx| {
                 if matches!(evento, InputEvent::Change) {
                     c.escribir_cuantas(cx);
