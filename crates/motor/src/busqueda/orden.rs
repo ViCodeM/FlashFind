@@ -96,6 +96,19 @@ pub(super) fn puntaje_con_frase(nombre: &[u8], frase: Option<&[u8]>, aguja: Opti
     }
 }
 
+type ConClave = ((u64, u64), IdEntrada);
+
+/// Por debajo de esto no vale la pena recortar seguido.
+const MINIMO_POR_HILO: usize = 1024;
+
+/// Deja las `n` de clave más chica (sin ordenarlas).
+fn quedarse_con_las_primeras(lista: &mut Vec<ConClave>, n: usize) {
+    if n < lista.len() {
+        lista.select_nth_unstable(n);
+        lista.truncate(n);
+    }
+}
+
 /// Ordena solo lo necesario para la página pedida (ids de la base) y la devuelve.
 pub(super) fn pagina(
     ids: Vec<IdEntrada>,
@@ -109,17 +122,27 @@ pub(super) fn pagina(
         return Vec::new();
     }
     let voltear = criterio.direccion == Direccion::Descendente;
-    let mut con_clave: Vec<((u64, u64), IdEntrada)> = ids
+    // Cada hilo se queda solo con las mejores `fin` mientras recorre: con una
+    // letra (cientos de miles de resultados) no se arma una lista de todas.
+    let tope = 2 * fin.max(MINIMO_POR_HILO);
+    let mut con_clave: Vec<ConClave> = ids
         .into_par_iter()
-        .map(|id| {
+        .fold(Vec::new, |mut parte, id| {
             let (a, b) = criterio.clave_en_base(base, id);
-            (if voltear { (!a, !b) } else { (a, b) }, id)
+            parte.push((if voltear { (!a, !b) } else { (a, b) }, id));
+            if parte.len() >= tope {
+                quedarse_con_las_primeras(&mut parte, fin);
+            }
+            parte
         })
-        .collect();
-    if fin < con_clave.len() {
-        con_clave.select_nth_unstable(fin);
-        con_clave.truncate(fin);
-    }
+        .reduce(Vec::new, |mut a, mut b| {
+            a.append(&mut b);
+            if a.len() >= tope {
+                quedarse_con_las_primeras(&mut a, fin);
+            }
+            a
+        });
+    quedarse_con_las_primeras(&mut con_clave, fin);
     con_clave.par_sort_unstable();
     con_clave[desde..fin].iter().map(|&(_, id)| id).collect()
 }

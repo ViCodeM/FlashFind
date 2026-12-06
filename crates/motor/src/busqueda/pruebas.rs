@@ -146,3 +146,37 @@ fn regex_mala_avisa() {
     };
     assert!(matches!(buscar(&ix, &peticion), Err(ErrorConsulta::RegexInvalida { .. })));
 }
+
+/// Con muchos resultados cada hilo recorta mientras recorre: las páginas
+/// tienen que salir igual que ordenando todo.
+#[test]
+fn con_muchos_resultados_la_pagina_sale_exacta() {
+    let mut c = Catalogo::nuevo('\\');
+    let v = c.abrir_volumen("C:", 0);
+    let n: u64 = 5_000;
+    for i in 1..=n {
+        // Tamaños revueltos y sin repetir.
+        let tamano = (i * 7_919) % 100_003;
+        c.aplicar(v, Cambio::Poner(e(i, 0, &format!("f{i}.txt"), false, tamano, 1)));
+    }
+    let indice = c.armar();
+    let mut esperado: Vec<(u64, String)> = (1..=n).map(|i| ((i * 7_919) % 100_003, format!("f{i}.txt"))).collect();
+    esperado.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let consulta = leer_consulta("f", ContextoTiempo { ahora: 0, desfase_seg: 0 }).unwrap();
+    for desde in [0, 37, 4_990] {
+        let peticion = Peticion {
+            consulta: &consulta,
+            opciones: OpcionesBusqueda::default(),
+            orden: Orden::Tamano,
+            direccion: Direccion::Descendente,
+            desde,
+            cuantos: 10,
+        };
+        let r = buscar(&indice, &peticion).unwrap();
+        assert_eq!(r.total, n as usize);
+        let nombres: Vec<String> = r.ids.iter().map(|&id| indice.fila(id).nombre.to_string()).collect();
+        let fin = (desde + 10).min(n as usize);
+        let deberian: Vec<String> = esperado[desde..fin].iter().map(|(_, nombre)| nombre.clone()).collect();
+        assert_eq!(nombres, deberian, "desde {desde}");
+    }
+}

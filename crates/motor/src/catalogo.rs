@@ -10,7 +10,7 @@ use std::sync::Arc;
 use flashfind_dominio::{Cambio, EntradaNueva, ErrorFuente, FuenteVolumen};
 use rustc_hash::FxHashMap;
 
-use crate::indice::{Base, Capa, ConstructorIndice, Indice};
+use crate::indice::{Base, Capa, ConstructorIndice, HUERFANA, Indice};
 use cambios::Tocado;
 
 pub use guardado::Guardado;
@@ -171,18 +171,21 @@ impl Catalogo {
     /// borrada, por ejemplo) y arma un índice nuevo entero. Toma su tiempo
     /// con cientos de miles de entradas: para mostrar cambios está
     /// [`Catalogo::actualizar`].
+    ///
+    /// Memoria: no se arma ninguna tabla extra del tamaño del disco. La
+    /// posición cruda de cada entrada se anota un momento en su `id_base`
+    /// para encontrar a su padre, y lo que no quedó en la base (no cuelga de
+    /// la raíz) se quita del catálogo al final.
     pub fn armar(&mut self) -> Indice {
-        let mut constructor = ConstructorIndice::nuevo(self.separador);
+        let entradas = self.volumenes.iter().map(|v| v.entradas.len() + 1).sum();
+        let bytes = self.volumenes.iter().map(Volumen::bytes_de_nombres).sum();
+        let mut constructor = ConstructorIndice::con_capacidad(self.separador, entradas, bytes);
         for volumen in &mut self.volumenes {
-            volumen.podar();
-            constructor.abrir_volumen(&volumen.raiz, volumen.clave_raiz);
-            for (&clave, r) in &volumen.entradas {
-                constructor.agregar(clave, r.padre, &r.nombre, r.es_carpeta, r.tamano, r.modificado);
-            }
+            volumen.pasar_al_constructor(&mut constructor);
         }
         let base = Arc::new(constructor.finalizar());
         for (volumen, &raiz) in self.volumenes.iter_mut().zip(&base.raiz_de_volumen) {
-            volumen.anotar_ids(&base, raiz);
+            volumen.quedarse_con_lo_de(&base, raiz);
         }
         self.tocados.clear();
         self.base = Some(Arc::clone(&base));
@@ -241,47 +244,40 @@ impl Volumen {
         Some(Tocado { volumen: 0, clave, id_base: previo.id_base, subarbol: previo.es_carpeta })
     }
 
-    /// Anota en cada registro dónde quedó en la base recién armada.
-    fn anotar_ids(&mut self, base: &Base, raiz: u32) {
+    fn bytes_de_nombres(&self) -> usize {
+        self.raiz.len() + self.entradas.values().map(|r| r.nombre.len()).sum::<usize>()
+    }
+
+    /// Dos pasadas: cada entrada recibe su posición (anotada en `id_base`) y
+    /// luego se le dice al constructor quién es su padre.
+    fn pasar_al_constructor(&mut self, constructor: &mut ConstructorIndice) {
+        let raiz = constructor.abrir_volumen(&self.raiz, self.clave_raiz);
+        for (&clave, r) in &mut self.entradas {
+            r.id_base = constructor.agregar(clave, &r.nombre, r.es_carpeta, r.tamano, r.modificado);
+        }
+        for r in self.entradas.values() {
+            let padre = if r.padre == self.clave_raiz {
+                raiz
+            } else {
+                self.entradas.get(&r.padre).map_or(HUERFANA, |p| p.id_base)
+            };
+            constructor.poner_padre(r.id_base, padre);
+        }
+    }
+
+    /// Cada registro anota dónde quedó en la base recién armada; lo que no
+    /// quedó (huérfanas, lo de una carpeta borrada, ciclos de un disco
+    /// dañado) se quita.
+    fn quedarse_con_lo_de(&mut self, base: &Base, raiz: u32) {
+        for registro in self.entradas.values_mut() {
+            registro.id_base = NO_EN_BASE;
+        }
         for id in base.subarbol(raiz) {
             if let Some(registro) = self.entradas.get_mut(&base.clave[id as usize]) {
                 registro.id_base = id;
             }
         }
-    }
-
-    /// Deja solo lo que llega a la raíz subiendo por sus padres.
-    fn podar(&mut self) {
-        let mut alcanza: FxHashMap<u64, bool> = FxHashMap::default();
-        alcanza.insert(self.clave_raiz, true);
-        let mut cadena = Vec::new();
-        let claves: Vec<u64> = self.entradas.keys().copied().collect();
-        for clave in claves {
-            let resultado = self.subir(clave, &alcanza, &mut cadena);
-            alcanza.extend(cadena.drain(..).map(|c| (c, resultado)));
-        }
-        self.entradas.retain(|clave, registro| {
-            registro.id_base = NO_EN_BASE;
-            alcanza.get(clave) == Some(&true)
-        });
-    }
-
-    /// Sube desde `clave` hasta algo ya conocido; deja en `cadena` lo
-    /// recorrido. Un ciclo (disco dañado) cuenta como que no llega.
-    fn subir(&self, mut clave: u64, conocido: &FxHashMap<u64, bool>, cadena: &mut Vec<u64>) -> bool {
-        loop {
-            if let Some(&resultado) = conocido.get(&clave) {
-                return resultado;
-            }
-            if cadena.len() > self.entradas.len() {
-                return false;
-            }
-            let Some(registro) = self.entradas.get(&clave) else {
-                return false;
-            };
-            cadena.push(clave);
-            clave = registro.padre;
-        }
+        self.entradas.retain(|_, registro| registro.id_base != NO_EN_BASE);
     }
 }
 

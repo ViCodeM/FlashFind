@@ -31,6 +31,9 @@ pub(super) fn armar(crudo: Crudo, padres: Vec<u32>) -> Base {
 
     let mut indice = copiar_en_preorden(&crudo, &padres, &preorden, &rango_crudo);
     sumar_tamano_de_carpetas(&mut indice);
+    // Las rutas de las carpetas crecieron sin saber cuánto iban a medir.
+    indice.rutas.ajustar();
+    indice.rutas_min.ajustar();
     indice
 }
 
@@ -89,7 +92,7 @@ fn copiar_en_preorden(crudo: &Crudo, padres: &[u32], preorden: &[u32], rango_cru
         nuevo_id[viejo as usize] = nuevo as u32;
     }
 
-    let mut indice = Base::vacia(n, crudo.separador);
+    let mut indice = Base::vacia(n, crudo.nombres.largo(), crudo.separador);
     let mut ruta = String::new();
     for &viejo in preorden {
         let v = viejo as usize;
@@ -112,10 +115,10 @@ fn copiar_en_preorden(crudo: &Crudo, padres: &[u32], preorden: &[u32], rango_cru
 }
 
 impl Base {
-    fn vacia(n: usize, separador: char) -> Self {
+    fn vacia(n: usize, bytes_de_nombres: usize, separador: char) -> Self {
         Self {
-            nombres: TextoEnBloque::con_capacidad(n, 0),
-            nombres_min: TextoEnBloque::con_capacidad(n, 0),
+            nombres: TextoEnBloque::con_capacidad(n, bytes_de_nombres),
+            nombres_min: TextoEnBloque::con_capacidad(n, bytes_de_nombres),
             padre: Vec::with_capacity(n),
             tamano: Vec::with_capacity(n),
             modificado: Vec::with_capacity(n),
@@ -159,15 +162,24 @@ mod pruebas {
     use crate::indice::ConstructorIndice;
 
     fn indice_de_prueba() -> Indice {
-        let mut c = ConstructorIndice::nuevo('\\');
-        c.abrir_volumen("C:", 5);
+        let mut c = ConstructorIndice::con_capacidad('\\', 0, 0);
+        let mut posicion = std::collections::HashMap::new();
+        posicion.insert(5, c.abrir_volumen("C:", 5));
         // Llegan desordenadas, como en la MFT: hijos antes que sus padres.
-        c.agregar(30, 20, "main.rs", false, 100, 0);
-        c.agregar(20, 10, "src", true, 0, 0);
-        c.agregar(10, 5, "Dev", true, 0, 0);
-        c.agregar(11, 5, "a.txt", false, 7, 0);
-        c.agregar(40, 999, "huerfano.txt", false, 1, 0);
-        c.agregar(31, 20, "Lib.rs", false, 50, 0);
+        let entradas = [
+            (30, 20, "main.rs", false, 100),
+            (20, 10, "src", true, 0),
+            (10, 5, "Dev", true, 0),
+            (11, 5, "a.txt", false, 7),
+            (40, 999, "huerfano.txt", false, 1),
+            (31, 20, "Lib.rs", false, 50),
+        ];
+        for (clave, _, nombre, carpeta, tamano) in entradas {
+            posicion.insert(clave, c.agregar(clave, nombre, carpeta, tamano, 0));
+        }
+        for (clave, padre, ..) in entradas {
+            c.poner_padre(posicion[&clave], posicion.get(&padre).copied().unwrap_or(super::HUERFANA));
+        }
         Indice::nuevo(Arc::new(c.finalizar()), Capa::vacia('\\'))
     }
 

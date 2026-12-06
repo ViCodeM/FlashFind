@@ -14,6 +14,11 @@ use gpui_kit::RenderImage;
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
+/// Lo más que se guardan iconos de archivos sueltos (los de extensión son
+/// pocos y se quedan): bajando por miles de programas, la memoria no crece
+/// sin fin. Al pasarse se sueltan y se vuelven a pedir si se ven otra vez.
+const MAXIMO_POR_ARCHIVO: usize = 1_500;
+
 /// Tipos cuyo icono depende de cada archivo.
 const CON_ICONO_PROPIO: [&str; 5] = ["exe", "lnk", "ico", "url", "cpl"];
 
@@ -47,6 +52,8 @@ pub struct Pixeles {
 
 pub struct Iconos {
     guardados: HashMap<Clave, Option<Arc<RenderImage>>>,
+    /// Cuántos de `guardados` son de un archivo suelto.
+    por_archivo: usize,
     pedidos: Sender<Clave>,
 }
 
@@ -61,7 +68,7 @@ impl Iconos {
                 listo(clave, pixeles);
             }
         })?;
-        Ok(Self { guardados: HashMap::new(), pedidos })
+        Ok(Self { guardados: HashMap::new(), por_archivo: 0, pedidos })
     }
 
     /// El icono si ya está; si no, lo pide y por ahora no hay.
@@ -69,14 +76,29 @@ impl Iconos {
         if let Some(guardado) = self.guardados.get(&clave) {
             return guardado.clone();
         }
+        if matches!(clave, Clave::Archivo(_)) {
+            self.hacer_lugar();
+            self.por_archivo += 1;
+        }
         // Se anota vacío para no pedirlo dos veces mientras llega.
         self.guardados.insert(clave.clone(), None);
         let _ = self.pedidos.send(clave);
         None
     }
 
+    /// Solo se guarda si todavía se esperaba (pudo soltarse mientras llegaba).
     pub fn guardar(&mut self, clave: Clave, pixeles: Option<Pixeles>) {
-        self.guardados.insert(clave, pixeles.and_then(imagen));
+        if let Some(lugar) = self.guardados.get_mut(&clave) {
+            *lugar = pixeles.and_then(imagen);
+        }
+    }
+
+    fn hacer_lugar(&mut self) {
+        if self.por_archivo < MAXIMO_POR_ARCHIVO {
+            return;
+        }
+        self.guardados.retain(|clave, _| !matches!(clave, Clave::Archivo(_)));
+        self.por_archivo = 0;
     }
 }
 
@@ -208,12 +230,35 @@ mod pruebas {
     #[test]
     fn no_pide_dos_veces_lo_que_ya_se_pidio() {
         let (tx, rx) = mpsc::channel();
-        let mut iconos = Iconos { guardados: HashMap::new(), pedidos: tx };
+        let mut iconos = Iconos { guardados: HashMap::new(), por_archivo: 0, pedidos: tx };
         assert!(iconos.obtener(Clave::Carpeta).is_none());
         assert!(iconos.obtener(Clave::Carpeta).is_none());
         assert_eq!(rx.try_iter().count(), 1);
         let pixeles = Pixeles { ancho: 1, alto: 1, bgra: vec![0, 0, 0, 255] };
         iconos.guardar(Clave::Carpeta, Some(pixeles));
         assert!(iconos.obtener(Clave::Carpeta).is_some());
+    }
+
+    fn iconos() -> Iconos {
+        let (pedidos, _) = mpsc::channel();
+        Iconos { guardados: HashMap::new(), por_archivo: 0, pedidos }
+    }
+
+    #[test]
+    fn los_de_archivo_no_crecen_sin_fin() {
+        let mut i = iconos();
+        i.obtener(Clave::Extension("pdf".into()));
+        for n in 0..MAXIMO_POR_ARCHIVO + 10 {
+            i.obtener(Clave::Archivo(PathBuf::from(format!("C:/p{n}.exe"))));
+        }
+        assert!(i.guardados.len() <= MAXIMO_POR_ARCHIVO + 1);
+        assert!(i.guardados.contains_key(&Clave::Extension("pdf".into())), "los de extensión se quedan");
+    }
+
+    #[test]
+    fn lo_que_llega_tarde_de_uno_soltado_no_se_guarda() {
+        let mut i = iconos();
+        i.guardar(Clave::Archivo(PathBuf::from("C:/x.exe")), None);
+        assert!(i.guardados.is_empty());
     }
 }

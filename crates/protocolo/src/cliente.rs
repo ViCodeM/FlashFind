@@ -6,8 +6,8 @@ use std::fs::File;
 use std::io;
 
 use crate::{
-    Aviso, Bienvenida, Pregunta, Respuesta, TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO, TUBERIA, TipoConexion, enviar, recibir,
-    saludar,
+    Aviso, Bienvenida, Pregunta, Respuesta, TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO, TUBERIA, TipoConexion, enviar,
+    recibir, saludar,
 };
 
 /// Una conexión para preguntar. Si falla, ya no sirve: se abre otra.

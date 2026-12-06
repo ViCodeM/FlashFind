@@ -34,7 +34,10 @@ pub(crate) fn escribir(ruta: &Path, catalogo: &Mutex<Catalogo>, minimo: usize) -
         if pendientes == 0 || pendientes < minimo {
             return Ok(None);
         }
-        let mut bytes = Vec::new();
+        // Del tamaño de lo guardado la última vez y un poco más: sin esto el
+        // búfer crece al doble varias veces y llega a pedir el doble de memoria.
+        let anterior = fs::metadata(ruta).map_or(0, |m| m.len() as usize);
+        let mut bytes = Vec::with_capacity(anterior + anterior / 8);
         catalogo.guardar(&mut bytes)?;
         catalogo.dar_por_guardado();
         (bytes, pendientes)
