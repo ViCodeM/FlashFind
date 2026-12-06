@@ -82,9 +82,7 @@ impl Completa {
                 cx.notify();
             }),
         ];
-        let mut buscador = Buscador::nuevo(trabajador);
-        // Empieza ordenada por nombre: aquí se buscan listas, no el mejor resultado.
-        buscador.busqueda.orden = Orden::Nombre;
+        let buscador = Buscador::nuevo(trabajador);
         let mut completa = Self {
             entrada,
             buscador,
@@ -116,10 +114,12 @@ impl Completa {
         if let Some(nativa) = self.nativa {
             nativa.mostrar_al_frente();
         }
+        // En prueba no se trae al frente (no se le quita la pantalla al
+        // usuario), pero el campo sí queda listo para escribir.
         if !crate::prueba::sin_foco() {
             window.activate_window();
-            self.entrada.update(cx, |entrada, cx| entrada.focus(window, cx));
         }
+        self.entrada.update(cx, |entrada, cx| entrada.focus(window, cx));
     }
 
     pub fn recibir(&mut self, numero: u64, respuesta: Result<Respuesta, String>, cx: &mut Context<Self>) {

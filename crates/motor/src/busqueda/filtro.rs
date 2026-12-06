@@ -9,6 +9,8 @@ use crate::indice::{Entradas, IdEntrada};
 
 pub(super) struct Filtro {
     raiz: Option<Nodo>,
+    /// Las palabras buscadas en el nombre, juntas con espacio (si son varias).
+    frase: Option<Vec<u8>>,
     minusculas: bool,
 }
 
@@ -62,7 +64,8 @@ impl Filtro {
     pub fn compilar(consulta: &Consulta, opciones: OpcionesBusqueda, separador: char) -> Result<Self, ErrorConsulta> {
         let preparador = Preparador { opciones, separador };
         let raiz = consulta.expresion.as_ref().map(|e| preparador.nodo(e)).transpose()?;
-        Ok(Self { raiz, minusculas: !opciones.distinguir_mayusculas })
+        let frase = raiz.as_ref().and_then(Nodo::frase);
+        Ok(Self { raiz, frase, minusculas: !opciones.distinguir_mayusculas })
     }
 
     /// `ruta` es un espacio de trabajo reutilizable por hilo.
@@ -75,6 +78,10 @@ impl Filtro {
     /// Primer texto buscado en el nombre (sin negar): con él se mide la relevancia.
     pub fn aguja_principal(&self) -> Option<&[u8]> {
         self.raiz.as_ref().and_then(Nodo::aguja_principal)
+    }
+
+    pub fn frase(&self) -> Option<&[u8]> {
+        self.frase.as_deref()
     }
 
     pub fn en_minusculas(&self) -> bool {
@@ -99,6 +106,20 @@ impl Nodo {
             Nodo::Hoja(Hoja::Texto { aguja, ambito: Ambito::Nombre, .. }) => Some(aguja.needle()),
             Nodo::Hoja(_) => None,
         }
+    }
+
+    /// Con dos o más palabras sueltas en el nombre (no negadas, al primer
+    /// nivel), la frase que forman en el orden en que se escribieron.
+    fn frase(&self) -> Option<Vec<u8>> {
+        let Nodo::Y(hijos) = self else { return None };
+        let palabras: Vec<&[u8]> = hijos
+            .iter()
+            .filter_map(|h| match h {
+                Nodo::Hoja(Hoja::Texto { aguja, ambito: Ambito::Nombre, .. }) => Some(aguja.needle()),
+                _ => None,
+            })
+            .collect();
+        (palabras.len() >= 2).then(|| palabras.join(&b' '))
     }
 
     /// Para evaluar primero lo barato: comparar números antes que textos y

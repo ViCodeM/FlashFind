@@ -31,6 +31,9 @@ pub(super) struct Criterio<'a> {
     pub orden: Orden,
     pub direccion: Direccion,
     pub aguja: Option<&'a [u8]>,
+    /// Varias palabras escritas, juntas con su espacio («visual studio»):
+    /// lo que las tiene así, tal cual, va antes que lo que las tiene sueltas.
+    pub frase: Option<&'a [u8]>,
     pub minusculas: bool,
 }
 
@@ -42,7 +45,7 @@ impl Criterio<'_> {
             Orden::Relevancia => {
                 let texto = entradas.nombre_en(id, self.minusculas).as_bytes();
                 let largo = texto.len().min(u32::MAX as usize) as u64;
-                (puntaje(texto, self.aguja) << 32) | largo
+                (puntaje_con_frase(texto, self.frase, self.aguja) << 32) | largo
             }
             Orden::Nombre | Orden::Ruta => 0,
             Orden::Tamano => entradas.tamano(id),
@@ -79,6 +82,17 @@ pub(super) fn puntaje(nombre: &[u8], aguja: Option<&[u8]>) -> u64 {
     match memmem::find(nombre, aguja) {
         Some(p) if !nombre[p - 1].is_ascii_alphanumeric() => 2,
         _ => 3,
+    }
+}
+
+/// Con varias palabras: 0 a 3 si el nombre tiene la frase entera (igual,
+/// empieza, empieza una palabra, en medio); si solo tiene las palabras
+/// sueltas, 4 a 7 según la primera.
+pub(super) fn puntaje_con_frase(nombre: &[u8], frase: Option<&[u8]>, aguja: Option<&[u8]>) -> u64 {
+    match frase {
+        Some(frase) if memmem::find(nombre, frase).is_some() => puntaje(nombre, Some(frase)),
+        Some(_) => 4 + puntaje(nombre, aguja),
+        None => puntaje(nombre, aguja),
     }
 }
 
@@ -123,5 +137,16 @@ mod pruebas {
         assert_eq!(puntaje(b"mi informe.pdf", a), 2);
         assert_eq!(puntaje(b"preinforme.pdf", a), 3);
         assert_eq!(puntaje(b"x", None), 0);
+    }
+
+    #[test]
+    fn la_frase_con_su_espacio_va_primero() {
+        let (frase, aguja) = (Some(b"visual studio".as_slice()), Some(b"visual".as_slice()));
+        let tal_cual = puntaje_con_frase(b"visual studio mpf", frase, aguja);
+        let pegada = puntaje_con_frase(b"visualstudio", frase, aguja);
+        let sueltas = puntaje_con_frase(b"studio de visual", frase, aguja);
+        assert_eq!(puntaje_con_frase(b"visual studio", frase, aguja), 0);
+        assert!(tal_cual < pegada && tal_cual < sueltas, "{tal_cual} {pegada} {sueltas}");
+        assert_eq!(puntaje_con_frase(b"informe.pdf", None, Some(b"informe")), 0);
     }
 }

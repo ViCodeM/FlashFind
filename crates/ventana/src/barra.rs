@@ -43,6 +43,8 @@ pub struct Barra {
     guardado: Lugar,
     /// Mientras se arrastra un borde para cambiar el tamaño.
     estiron: Option<Estiron>,
+    /// El índice cambió con la barra escondida: se repite al mostrarla.
+    repetir_al_mostrar: bool,
     nativa: Option<Nativa>,
     _avisos: Vec<Subscription>,
 }
@@ -75,6 +77,7 @@ impl Barra {
             lugar,
             guardado: lugar,
             estiron: None,
+            repetir_al_mostrar: false,
             nativa: Nativa::de(window),
             _avisos: avisos,
         };
@@ -107,7 +110,7 @@ impl Barra {
                 barra.ajustar_alto(window);
                 cx.notify();
             }),
-            cx.subscribe(compartido, |barra, _, _: &IndiceAlDia, _| barra.buscador.repetir()),
+            cx.subscribe(compartido, |barra, _, _: &IndiceAlDia, _| barra.indice_al_dia()),
             cx.subscribe_in(compartido, window, |barra, _, _: &AjustesCambiados, window, cx| {
                 barra.tema = tema::seguir(window, cx);
                 cx.notify();
@@ -133,6 +136,20 @@ impl Barra {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Escondida no se busca cada vez que cambia el disco (pasa a cada
+    /// rato): se repite una sola vez, al mostrarla.
+    fn indice_al_dia(&mut self) {
+        if self.se_ve() {
+            self.buscador.repetir();
+        } else {
+            self.repetir_al_mostrar = true;
+        }
+    }
+
+    fn se_ve(&self) -> bool {
+        self.nativa.is_some_and(Nativa::visible)
     }
 
     pub fn recibir(&mut self, numero: u64, respuesta: Result<Respuesta, String>, window: &mut Window) {
@@ -308,8 +325,11 @@ impl Barra {
             self.buscador.apagar_opciones();
         }
         self.reciente = None;
+        if std::mem::take(&mut self.repetir_al_mostrar) {
+            self.buscador.repetir();
+        }
         self.probar_filtros_y_ancho();
-        self.ajustar_alto(window);
+        self.poner_alto(window);
         if let Some(nativa) = self.nativa {
             let escala = window.scale_factor();
             nativa.colocar((self.lugar.x * escala).round() as i32, (self.lugar.y * escala).round() as i32);
@@ -357,7 +377,18 @@ impl Barra {
 
     /// El alto sigue a lo que se muestra, hasta el alto máximo que eligió el
     /// usuario. Mientras estira un borde, manda él.
+    ///
+    /// Escondida no se toca: cambiar el tamaño de una ventana en Windows la
+    /// activa (GPUI no pasa `SWP_NOACTIVATE`) y le quitaría el teclado a lo
+    /// que el usuario tenga delante (#132).
     fn ajustar_alto(&self, window: &mut Window) {
+        if self.se_ve() {
+            self.poner_alto(window);
+        }
+    }
+
+    /// Calcula el alto y, solo si cambió, se lo pide a la ventana.
+    fn poner_alto(&self, window: &mut Window) {
         if self.estiron.is_some() {
             return;
         }
@@ -384,7 +415,12 @@ impl Barra {
         } else if let Some(abierto) = &self.operaciones.menu {
             alto = alto.max(f32::from(abierto.donde.y) + menu::ALTO_MENU + 12.);
         }
-        window.resize(size(px(self.lugar.ancho), px(alto)));
+        let ahora = window.bounds().size;
+        let igual =
+            (f32::from(ahora.width) - self.lugar.ancho).abs() < 0.5 && (f32::from(ahora.height) - alto).abs() < 0.5;
+        if !igual {
+            window.resize(size(px(self.lugar.ancho), px(alto)));
+        }
     }
 
     fn alto_de_etiquetas(&self) -> f32 {

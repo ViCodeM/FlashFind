@@ -46,6 +46,7 @@ pub fn buscar(indice: &Indice, peticion: &Peticion) -> Result<Resultados, ErrorC
         orden: peticion.orden,
         direccion: peticion.direccion,
         aguja: filtro.aguja_principal(),
+        frase: filtro.frase(),
         minusculas: filtro.en_minusculas(),
     };
     let ids = if de_capa.is_empty() {

@@ -189,16 +189,17 @@ impl Busqueda {
             .join(" ")
     }
 
-    /// Ordena por esa columna. Si ya era esa, invierte el sentido. Tamaño y
-    /// fecha empiezan por lo más grande y lo más nuevo; nombre y ruta, de la A.
+    /// Ordena por esa columna. Tamaño y fecha empiezan por lo más grande y
+    /// lo más nuevo; nombre y ruta, de la A. El segundo clic invierte el
+    /// sentido y el tercero vuelve a la relevancia (lo más parecido arriba).
     pub fn ordenar(&mut self, orden: Orden) -> Option<Pedido> {
-        self.direccion = match (orden == self.orden, self.direccion) {
-            (true, Direccion::Ascendente) => Direccion::Descendente,
-            (true, Direccion::Descendente) => Direccion::Ascendente,
-            (false, _) if matches!(orden, Orden::Tamano | Orden::Fecha) => Direccion::Descendente,
-            (false, _) => Direccion::Ascendente,
+        let primera =
+            if matches!(orden, Orden::Tamano | Orden::Fecha) { Direccion::Descendente } else { Direccion::Ascendente };
+        (self.orden, self.direccion) = match (orden == self.orden, self.direccion == primera) {
+            (true, true) => (orden, contraria(primera)),
+            (true, false) => (Orden::Relevancia, Direccion::Ascendente),
+            (false, _) => (orden, primera),
         };
-        self.orden = orden;
         self.seleccion = 0;
         self.pedir()
     }
@@ -290,6 +291,13 @@ impl Busqueda {
             ahora: ahora.timestamp(),
             desfase_seg: ahora.offset().local_minus_utc(),
         }
+    }
+}
+
+fn contraria(direccion: Direccion) -> Direccion {
+    match direccion {
+        Direccion::Ascendente => Direccion::Descendente,
+        Direccion::Descendente => Direccion::Ascendente,
     }
 }
 
@@ -389,6 +397,8 @@ mod pruebas {
         assert_eq!((p.pregunta.orden, p.pregunta.direccion), (Orden::Fecha, Direccion::Descendente), "lo más nuevo");
         let p = b.ordenar(Orden::Fecha).unwrap();
         assert_eq!(p.pregunta.direccion, Direccion::Ascendente);
+        let p = b.ordenar(Orden::Fecha).unwrap();
+        assert_eq!(p.pregunta.orden, Orden::Relevancia, "el tercer clic vuelve a lo más parecido");
         let p = b.ordenar(Orden::Nombre).unwrap();
         assert_eq!((p.pregunta.orden, p.pregunta.direccion), (Orden::Nombre, Direccion::Ascendente));
         assert_eq!(b.repetir().unwrap().pregunta.orden, Orden::Nombre, "el orden se queda al repetir");
