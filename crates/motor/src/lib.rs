@@ -4,8 +4,9 @@
 mod busqueda;
 mod catalogo;
 mod indice;
+mod minusculas;
 mod texto_en_bloque;
 
 pub use busqueda::{Direccion, Orden, Peticion, Resultados, buscar};
-pub use catalogo::{Catalogo, Guardado, Lectura, TODO_SIN_GUARDAR, VolumenId};
+pub use catalogo::{Catalogo, Guardado, Instantanea, Lectura, TODO_SIN_GUARDAR, VolumenId};
 pub use indice::{Fila, IdEntrada, Indice};

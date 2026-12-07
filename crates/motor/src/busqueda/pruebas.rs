@@ -77,6 +77,24 @@ fn rutas_con_cualquier_separador() {
 }
 
 #[test]
+fn la_ruta_se_arma_bien_al_cambiar_de_carpeta() {
+    // Cada hilo recuerda la última carpeta armada: al pasar a otra debe armar la nueva.
+    let mut c = Catalogo::nuevo('\\');
+    let v = c.abrir_volumen("C:", 0);
+    for x in [e(1, 0, "ÁRBOL", true, 0, 1), e(2, 1, "x.txt", false, 1, 1), e(3, 0, "Otra", true, 0, 1)] {
+        c.aplicar(v, Cambio::Poner(x));
+    }
+    c.aplicar(v, Cambio::Poner(e(4, 3, "x.txt", false, 1, 1)));
+    let ix = c.armar();
+    let buscar = |texto| nombres(&ix, texto, Orden::Ruta, Direccion::Ascendente);
+    assert_eq!(buscar(r"árbol\x"), ["x.txt"]);
+    assert_eq!(buscar(r"otra\x"), ["x.txt"]);
+    assert_eq!(buscar(r"c:\*\x.txt"), ["x.txt", "x.txt"]);
+    let carpetas: Vec<String> = ix.ids().map(|id| ix.fila(id).carpeta).collect();
+    assert_eq!(carpetas, ["", "C:", r"C:\Otra", "C:", r"C:\ÁRBOL"]);
+}
+
+#[test]
 fn comodines_tamano_fecha_y_tipo() {
     assert_eq!(por_relevancia("*.txt"), ["Año Nuevo.txt", "preinforme.txt"]);
     assert_eq!(por_relevancia("tamano:>1mb archivo:"), ["informe.pdf", "playa.JPG"]);

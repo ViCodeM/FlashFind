@@ -42,7 +42,7 @@ fn fila(indice: &Indice, id: flashfind_motor::IdEntrada) -> Fila {
     let fila = indice.fila(id);
     Fila {
         nombre: fila.nombre.to_string(),
-        carpeta: fila.carpeta.to_string(),
+        carpeta: fila.carpeta,
         es_carpeta: fila.es_carpeta,
         tamano: fila.tamano,
         modificado: fila.modificado,

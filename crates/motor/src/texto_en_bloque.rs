@@ -28,17 +28,6 @@ impl TextoEnBloque {
         &self.texto[self.inicios[i] as usize..self.inicios[i + 1] as usize]
     }
 
-    /// Bytes de texto guardados (sin contar lo reservado de más).
-    pub fn largo(&self) -> usize {
-        self.texto.len()
-    }
-
-    /// Suelta lo reservado de más.
-    pub fn ajustar(&mut self) {
-        self.texto.shrink_to_fit();
-        self.inicios.shrink_to_fit();
-    }
-
     pub fn bytes(&self) -> usize {
         self.texto.capacity() + self.inicios.capacity() * size_of::<u32>()
     }

@@ -7,7 +7,9 @@ use std::io::{self, Read, Write};
 
 use rustc_hash::FxHashMap;
 
-use super::{Lectura, NO_EN_BASE, Registro, Volumen};
+use super::Lectura;
+use super::volumen::{NO_EN_BASE, Registro, Vista, Volumen};
+use crate::indice::Base;
 
 const MAGIA: &[u8; 5] = b"FFCAT";
 /// Cambia si cambia el formato: un archivo de otra versión se ignora.
@@ -23,20 +25,25 @@ pub struct Guardado {
     pub volumenes: Vec<Lectura>,
 }
 
-pub(super) fn escribir(separador: char, volumenes: &[Volumen], salida: &mut dyn Write) -> io::Result<()> {
+pub(super) fn escribir(
+    separador: char,
+    base: Option<&Base>,
+    volumenes: &[Volumen],
+    salida: &mut dyn Write,
+) -> io::Result<()> {
     let mut w = ConSuma { interno: salida, suma: Fnv::default() };
     w.write_all(MAGIA)?;
     w.write_all(&[VERSION])?;
     w.write_all(&u32::from(separador).to_le_bytes())?;
     w.write_all(&(volumenes.len() as u32).to_le_bytes())?;
     for volumen in volumenes {
-        escribir_volumen(volumen, &mut w)?;
+        escribir_volumen(base, volumen, &mut w)?;
     }
     let suma = w.suma.0;
     w.interno.write_all(&suma.to_le_bytes())
 }
 
-fn escribir_volumen(v: &Volumen, w: &mut impl Write) -> io::Result<()> {
+fn escribir_volumen(base: Option<&Base>, v: &Volumen, w: &mut impl Write) -> io::Result<()> {
     escribir_texto(w, &v.raiz)?;
     w.write_all(&v.clave_raiz.to_le_bytes())?;
     match &v.marca {
@@ -46,17 +53,23 @@ fn escribir_volumen(v: &Volumen, w: &mut impl Write) -> io::Result<()> {
         }
         None => w.write_all(&SIN_MARCA.to_le_bytes())?,
     }
-    w.write_all(&(v.entradas.len() as u64).to_le_bytes())?;
-    for (clave, r) in &v.entradas {
-        w.write_all(&clave.to_le_bytes())?;
-        w.write_all(&r.padre.to_le_bytes())?;
-        w.write_all(&[u8::from(r.es_carpeta)])?;
-        w.write_all(&r.tamano.to_le_bytes())?;
-        w.write_all(&r.modificado.to_le_bytes())?;
-        w.write_all(&(r.nombre.len() as u16).to_le_bytes())?;
-        w.write_all(r.nombre.as_bytes())?;
+    w.write_all(&(v.cuantas(base) as u64).to_le_bytes())?;
+    for clave in v.claves(base) {
+        if let Some(r) = v.ver(base, clave) {
+            escribir_entrada(w, clave, &r)?;
+        }
     }
     Ok(())
+}
+
+fn escribir_entrada(w: &mut impl Write, clave: u64, r: &Vista) -> io::Result<()> {
+    w.write_all(&clave.to_le_bytes())?;
+    w.write_all(&r.padre.to_le_bytes())?;
+    w.write_all(&[u8::from(r.es_carpeta)])?;
+    w.write_all(&r.tamano.to_le_bytes())?;
+    w.write_all(&r.modificado.to_le_bytes())?;
+    w.write_all(&(r.nombre.len() as u16).to_le_bytes())?;
+    w.write_all(r.nombre.as_bytes())
 }
 
 fn escribir_texto(w: &mut impl Write, texto: &str) -> io::Result<()> {
@@ -91,7 +104,7 @@ fn leer_volumen(r: &mut impl Read) -> io::Result<Volumen> {
         largo => Some(leer_bytes(r, largo)?.into_boxed_slice()),
     };
     let cuantas = leer_u64(r)?;
-    let mut entradas = FxHashMap::with_capacity_and_hasher(cuantas.min(RESERVA_MAXIMA) as usize, Default::default());
+    let mut cambios = FxHashMap::with_capacity_and_hasher(cuantas.min(RESERVA_MAXIMA) as usize, Default::default());
     for _ in 0..cuantas {
         let clave = leer_u64(r)?;
         let registro = Registro {
@@ -105,9 +118,11 @@ fn leer_volumen(r: &mut impl Read) -> io::Result<Volumen> {
             },
             id_base: NO_EN_BASE,
         };
-        entradas.insert(clave, registro);
+        cambios.insert(clave, Some(registro));
     }
-    Ok(Volumen { raiz, clave_raiz, entradas, marca })
+    let mut volumen = Volumen::nuevo(&raiz, clave_raiz);
+    (volumen.cambios, volumen.marca) = (cambios, marca);
+    Ok(volumen)
 }
 
 fn leer_texto(r: &mut impl Read) -> io::Result<String> {

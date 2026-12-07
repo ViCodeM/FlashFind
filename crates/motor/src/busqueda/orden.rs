@@ -4,7 +4,9 @@
 use memchr::memmem;
 use rayon::prelude::*;
 
+use super::filtro::Espacio;
 use crate::indice::{Base, Entradas, IdEntrada};
+use crate::minusculas::minusculas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Orden {
@@ -39,11 +41,12 @@ pub(super) struct Criterio<'a> {
 
 impl Criterio<'_> {
     /// Lo que no es nombre ni ruta, reducido a un número que ordena igual.
-    pub fn numero<E: Entradas + ?Sized>(&self, entradas: &E, id: IdEntrada) -> u64 {
+    /// `nombre` es un espacio de trabajo para pasarlo a minúsculas.
+    pub fn numero<E: Entradas + ?Sized>(&self, entradas: &E, id: IdEntrada, nombre: &mut String) -> u64 {
         match self.orden {
             Orden::Relevancia if self.aguja.is_none() => 0,
             Orden::Relevancia => {
-                let texto = entradas.nombre_en(id, self.minusculas).as_bytes();
+                let texto = self.texto(entradas.nombre(id), nombre);
                 let largo = texto.len().min(u32::MAX as usize) as u64;
                 (puntaje_con_frase(texto, self.frase, self.aguja) << 32) | largo
             }
@@ -54,14 +57,23 @@ impl Criterio<'_> {
         }
     }
 
+    /// El nombre como se compara: en minúsculas (en `espacio`) o tal cual.
+    fn texto<'t>(&self, nombre: &'t str, espacio: &'t mut String) -> &'t [u8] {
+        if !self.minusculas {
+            return nombre.as_bytes();
+        }
+        minusculas(nombre, espacio);
+        espacio.as_bytes()
+    }
+
     /// En la base todo se reduce a números: el orden por nombre ya está
     /// calculado y el id ya ordena por ruta.
-    fn clave_en_base(&self, base: &Base, id: IdEntrada) -> (u64, u64) {
+    fn clave_en_base(&self, base: &Base, id: IdEntrada, espacio: &mut String) -> (u64, u64) {
         let nombre = base.rango_nombre[id as usize] as u64;
         match self.orden {
             Orden::Nombre => (nombre, 0),
             Orden::Ruta => (id as u64, 0),
-            _ => (self.numero(base, id), nombre),
+            _ => (self.numero(base, id, espacio), nombre),
         }
     }
 }
@@ -114,8 +126,9 @@ struct Parte {
     /// Cuántas coincidieron (todas, no solo las que se guardan).
     total: usize,
     mejores: Vec<ConClave>,
-    /// Espacio de trabajo para armar rutas, reutilizado en todo el tramo.
-    ruta: String,
+    /// Espacio de trabajo, reutilizado en todo el tramo.
+    espacio: Espacio,
+    nombre: String,
     /// Hasta dónde llega la página: más que eso nunca se guarda.
     fin: usize,
     voltear: bool,
@@ -123,7 +136,7 @@ struct Parte {
 
 impl Parte {
     fn nueva(fin: usize, voltear: bool) -> Self {
-        Self { total: 0, mejores: Vec::new(), ruta: String::new(), fin, voltear }
+        Self { total: 0, mejores: Vec::new(), espacio: Espacio::default(), nombre: String::new(), fin, voltear }
     }
 
     fn anotar(&mut self, (a, b): (u64, u64), id: IdEntrada) {
@@ -157,7 +170,7 @@ impl Parte {
 pub(super) fn pagina_de_base(
     base: &Base,
     criterio: &Criterio,
-    coincide: impl Fn(IdEntrada, &mut String) -> bool + Sync,
+    coincide: impl Fn(IdEntrada, &mut Espacio) -> bool + Sync,
     desde: usize,
     cuantos: usize,
 ) -> (usize, Vec<IdEntrada>) {
@@ -168,8 +181,9 @@ pub(super) fn pagina_de_base(
         .into_par_iter()
         .with_min_len(MINIMO_POR_HILO)
         .fold(nueva, |mut parte, id| {
-            if coincide(id, &mut parte.ruta) {
-                parte.anotar(criterio.clave_en_base(base, id), id);
+            if coincide(id, &mut parte.espacio) {
+                let clave = criterio.clave_en_base(base, id, &mut parte.nombre);
+                parte.anotar(clave, id);
             }
             parte
         })

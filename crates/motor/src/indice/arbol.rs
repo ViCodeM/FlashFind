@@ -1,51 +1,47 @@
 //! Arma el índice final a partir de lo crudo: ordena por nombre, recorre el
-//! árbol en preorden (eso deja todo en orden de ruta y descarta huérfanas),
-//! guarda la ruta de cada carpeta y suma el tamaño de las carpetas.
+//! árbol en preorden (eso deja todo en orden de ruta y descarta huérfanas)
+//! y suma el tamaño de las carpetas. Las rutas no se guardan: se arman al vuelo.
 
 use rayon::prelude::*;
 
-use super::{Base, Entradas, HUERFANA, SIN_PADRE, SIN_RUTA};
+use super::{Base, HUERFANA, SIN_PADRE};
+use crate::minusculas::comparar_nombres;
 use crate::texto_en_bloque::TextoEnBloque;
 
-/// Columnas tal como llegaron de las fuentes.
-pub(super) struct Crudo {
-    pub separador: char,
-    pub nombres: TextoEnBloque,
-    pub nombres_min: TextoEnBloque,
-    pub tamano: Vec<u64>,
-    pub modificado: Vec<i64>,
-    pub carpeta: Vec<bool>,
-    pub clave: Vec<u64>,
-    /// Posición cruda de la raíz de cada volumen, en orden de volumen.
-    pub raices: Vec<u32>,
+/// Las entradas que van a la base, vistas por posición (`0..cuantas`). Se
+/// leen de donde ya están (la base anterior, el catálogo) en lugar de
+/// copiarlas antes a columnas: así no hay otra copia de todo el disco.
+pub(crate) trait Crudas: Sync {
+    fn cuantas(&self) -> usize;
+    fn nombre(&self, i: u32) -> &str;
+    /// El de la fuente: en carpetas 0 (el total se suma al armar).
+    fn tamano(&self, i: u32) -> u64;
+    fn modificado(&self, i: u32) -> i64;
+    fn carpeta(&self, i: u32) -> bool;
+    fn clave(&self, i: u32) -> u64;
 }
 
-pub(super) fn armar(crudo: Crudo, padres: Vec<u32>) -> Base {
-    let por_nombre = ordenar_por_nombre(&crudo);
-    let preorden = recorrer_preorden(&padres, &por_nombre);
+/// `padres[i]` es la posición del padre de `i` ([`SIN_PADRE`] en las raíces,
+/// [`HUERFANA`] si no se sabe); `raices` va en orden de volumen.
+pub(crate) fn armar(crudas: &impl Crudas, padres: &[u32], raices: &[u32], separador: char) -> Base {
+    let por_nombre = ordenar_por_nombre(crudas);
+    let preorden = recorrer_preorden(padres, &por_nombre);
 
     let mut rango_crudo = vec![0u32; padres.len()];
     for (rango, &id) in por_nombre.iter().enumerate() {
         rango_crudo[id as usize] = rango as u32;
     }
+    drop(por_nombre);
 
-    let mut indice = copiar_en_preorden(&crudo, &padres, &preorden, &rango_crudo);
+    let mut indice = copiar_en_preorden(crudas, padres, raices, &preorden, &rango_crudo, separador);
+    drop((preorden, rango_crudo));
     sumar_tamano_de_carpetas(&mut indice);
-    // Las rutas de las carpetas crecieron sin saber cuánto iban a medir.
-    indice.rutas.ajustar();
-    indice.rutas_min.ajustar();
     indice
 }
 
-fn ordenar_por_nombre(crudo: &Crudo) -> Vec<u32> {
-    let mut ids: Vec<u32> = (0..crudo.carpeta.len() as u32).collect();
-    ids.par_sort_unstable_by(|&a, &b| {
-        crudo
-            .nombres_min
-            .obtener(a)
-            .cmp(crudo.nombres_min.obtener(b))
-            .then_with(|| crudo.nombres.obtener(a).cmp(crudo.nombres.obtener(b)))
-    });
+fn ordenar_por_nombre(crudas: &impl Crudas) -> Vec<u32> {
+    let mut ids: Vec<u32> = (0..crudas.cuantas() as u32).collect();
+    ids.par_sort_unstable_by(|&a, &b| comparar_nombres(crudas.nombre(a), crudas.nombre(b)));
     ids
 }
 
@@ -74,6 +70,7 @@ fn recorrer_preorden(padres: &[u32], por_nombre: &[u32]) -> Vec<u32> {
             }
         }
     }
+    drop(siguiente);
 
     let mut orden = Vec::with_capacity(n);
     let mut pila: Vec<u32> = raices.into_iter().rev().collect();
@@ -85,32 +82,35 @@ fn recorrer_preorden(padres: &[u32], por_nombre: &[u32]) -> Vec<u32> {
     orden
 }
 
-fn copiar_en_preorden(crudo: &Crudo, padres: &[u32], preorden: &[u32], rango_crudo: &[u32]) -> Base {
+fn copiar_en_preorden(
+    crudas: &impl Crudas,
+    padres: &[u32],
+    raices: &[u32],
+    preorden: &[u32],
+    rango_crudo: &[u32],
+    separador: char,
+) -> Base {
     let n = preorden.len();
     let mut nuevo_id = vec![SIN_PADRE; padres.len()];
     for (nuevo, &viejo) in preorden.iter().enumerate() {
         nuevo_id[viejo as usize] = nuevo as u32;
     }
+    let bytes = preorden.iter().map(|&i| crudas.nombre(i).len()).sum();
 
-    let mut indice = Base::vacia(n, crudo.nombres.largo(), crudo.separador);
-    let mut ruta = String::new();
+    let mut indice = Base::vacia(n, bytes, separador);
     for &viejo in preorden {
         let v = viejo as usize;
         let padre = padres[v];
-        let id = indice.nombres.agregar(crudo.nombres.obtener(viejo));
-        indice.nombres_min.agregar(crudo.nombres_min.obtener(viejo));
+        let carpeta = crudas.carpeta(viejo);
+        indice.nombres.agregar(crudas.nombre(viejo));
         indice.padre.push(if padre == SIN_PADRE { SIN_PADRE } else { nuevo_id[padre as usize] });
-        indice.tamano.push(crudo.tamano[v]);
-        indice.modificado.push(crudo.modificado[v]);
-        indice.carpeta.push(crudo.carpeta[v]);
+        indice.tamano.push(if carpeta { 0 } else { crudas.tamano(viejo) });
+        indice.modificado.push(crudas.modificado(viejo));
+        indice.carpeta.push(carpeta);
         indice.rango_nombre.push(rango_crudo[v]);
-        indice.clave.push(crudo.clave[v]);
-        indice.ruta_de.push(SIN_RUTA);
-        if crudo.carpeta[v] {
-            guardar_ruta_de_carpeta(&mut indice, id, &mut ruta);
-        }
+        indice.clave.push(crudas.clave(viejo));
     }
-    indice.raiz_de_volumen = crudo.raices.iter().map(|&r| nuevo_id[r as usize]).collect();
+    indice.raiz_de_volumen = raices.iter().map(|&r| nuevo_id[r as usize]).collect();
     indice
 }
 
@@ -118,7 +118,6 @@ impl Base {
     fn vacia(n: usize, bytes_de_nombres: usize, separador: char) -> Self {
         Self {
             nombres: TextoEnBloque::con_capacidad(n, bytes_de_nombres),
-            nombres_min: TextoEnBloque::con_capacidad(n, bytes_de_nombres),
             padre: Vec::with_capacity(n),
             tamano: Vec::with_capacity(n),
             modificado: Vec::with_capacity(n),
@@ -126,20 +125,9 @@ impl Base {
             rango_nombre: Vec::with_capacity(n),
             clave: Vec::with_capacity(n),
             raiz_de_volumen: Vec::new(),
-            rutas: TextoEnBloque::default(),
-            rutas_min: TextoEnBloque::default(),
-            ruta_de: Vec::with_capacity(n),
             separador,
         }
     }
-}
-
-fn guardar_ruta_de_carpeta(indice: &mut Base, id: u32, ruta: &mut String) {
-    indice.escribir_ruta(id, false, ruta);
-    let posicion = indice.rutas.agregar(ruta);
-    indice.escribir_ruta(id, true, ruta);
-    indice.rutas_min.agregar(ruta);
-    indice.ruta_de[id as usize] = posicion;
 }
 
 /// En preorden los descendientes van después de su carpeta: recorriendo al
@@ -162,7 +150,7 @@ mod pruebas {
     use crate::indice::ConstructorIndice;
 
     fn indice_de_prueba() -> Indice {
-        let mut c = ConstructorIndice::con_capacidad('\\', 0, 0);
+        let mut c = ConstructorIndice::nuevo('\\');
         let mut posicion = std::collections::HashMap::new();
         posicion.insert(5, c.abrir_volumen("C:", 5));
         // Llegan desordenadas, como en la MFT: hijos antes que sus padres.
@@ -202,7 +190,7 @@ mod pruebas {
     fn fila_trae_la_carpeta_que_lo_contiene() {
         let indice = indice_de_prueba();
         let fila = indice.fila(4);
-        assert_eq!((fila.nombre, fila.carpeta, fila.es_carpeta), ("Lib.rs", r"C:\Dev\src", false));
+        assert_eq!((fila.nombre, fila.carpeta.as_str(), fila.es_carpeta), ("Lib.rs", r"C:\Dev\src", false));
         assert_eq!(indice.fila(0).carpeta, "");
     }
 

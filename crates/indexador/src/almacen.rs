@@ -8,7 +8,7 @@ use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use flashfind_motor::{Catalogo, Guardado};
+use flashfind_motor::{Catalogo, Guardado, Instantanea};
 
 use crate::bloquear;
 
@@ -26,24 +26,21 @@ pub(crate) fn leer(ruta: &Path) -> io::Result<Option<Guardado>> {
 /// siempre que haya alguno). Devuelve cuántos bytes ocupó, o `None` si no
 /// hacía falta escribir.
 pub(crate) fn escribir(ruta: &Path, catalogo: &Mutex<Catalogo>, minimo: usize) -> io::Result<Option<u64>> {
-    // Se copia a memoria con el catálogo bloqueado (rápido) y se escribe sin
-    // bloquearlo, para no frenar los cambios en vivo mientras tanto.
-    let (bytes, pendientes) = {
+    // Con el catálogo bloqueado solo se toma una instantánea (comparte la
+    // base: no copia el disco entero); se escribe sin bloquearlo, para no
+    // frenar los cambios en vivo, y directo al archivo, sin otro búfer.
+    let (instantanea, pendientes) = {
         let mut catalogo = bloquear(catalogo);
         let pendientes = catalogo.cambios_sin_guardar();
         if pendientes == 0 || pendientes < minimo {
             return Ok(None);
         }
-        // Del tamaño de lo guardado la última vez y un poco más: sin esto el
-        // búfer crece al doble varias veces y llega a pedir el doble de memoria.
-        let anterior = fs::metadata(ruta).map_or(0, |m| m.len() as usize);
-        let mut bytes = Vec::with_capacity(anterior + anterior / 8);
-        catalogo.guardar(&mut bytes)?;
+        let instantanea = catalogo.instantanea();
         catalogo.dar_por_guardado();
-        (bytes, pendientes)
+        (instantanea, pendientes)
     };
-    match escribir_de_una_vez(ruta, &bytes) {
-        Ok(()) => Ok(Some(bytes.len() as u64)),
+    match escribir_de_una_vez(ruta, &instantanea) {
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) => {
             bloquear(catalogo).dar_por_no_guardado(pendientes);
             Err(e)
@@ -51,15 +48,21 @@ pub(crate) fn escribir(ruta: &Path, catalogo: &Mutex<Catalogo>, minimo: usize) -
     }
 }
 
-fn escribir_de_una_vez(ruta: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Devuelve cuántos bytes ocupó.
+fn escribir_de_una_vez(ruta: &Path, instantanea: &Instantanea) -> io::Result<u64> {
     if let Some(carpeta) = ruta.parent() {
         fs::create_dir_all(carpeta)?;
     }
     let temporal = temporal_de(ruta);
-    let mut salida = BufWriter::new(File::create(&temporal)?);
-    salida.write_all(bytes)?;
-    salida.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
-    fs::rename(&temporal, ruta)
+    let mut salida = BufWriter::with_capacity(1 << 20, File::create(&temporal)?);
+    instantanea.guardar(&mut salida)?;
+    salida.flush()?;
+    let archivo = salida.into_inner().map_err(io::IntoInnerError::into_error)?;
+    archivo.sync_all()?;
+    let bytes = archivo.metadata()?.len();
+    drop(archivo);
+    fs::rename(&temporal, ruta)?;
+    Ok(bytes)
 }
 
 fn temporal_de(ruta: &Path) -> PathBuf {

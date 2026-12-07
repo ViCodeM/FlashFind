@@ -216,7 +216,7 @@ fn solo_lo_que_cambio_va_a_la_capa() {
     assert_eq!(catalogo.actualizar().cambios_encima(), 2, "una tapada y una nueva");
 
     // Cambiar solo la fecha de una carpeta no mueve lo que tiene adentro.
-    let (padre, nombre) = (RAIZ, catalogo.volumenes[0].entradas[&10].nombre.to_string());
+    let (padre, nombre) = (RAIZ, catalogo.volumenes[0].ver(catalogo.base.as_deref(), 10).unwrap().nombre.to_string());
     let Cambio::Poner(mut misma) = disco.poner(10, padre, true) else { unreachable!() };
     misma.nombre = nombre;
     disco.aplicar(&mut catalogo, vec![Cambio::Poner(misma)]);

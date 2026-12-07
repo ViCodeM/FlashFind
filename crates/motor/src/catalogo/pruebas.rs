@@ -1,4 +1,5 @@
 use super::*;
+use flashfind_dominio::EntradaNueva;
 
 fn e(clave: u64, padre: u64, nombre: &str, carpeta: bool, tamano: u64) -> Cambio {
     Cambio::Poner(EntradaNueva {
@@ -147,4 +148,32 @@ fn un_archivo_cortado_danado_o_de_otra_version_no_se_usa() {
         assert!(!leer(&danado), "byte {posicion} cambiado");
     }
     assert!(!leer(b""), "vacío");
+}
+
+/// Una sola copia: tras armar, lo de cada volumen vive en la base y el
+/// catálogo solo guarda sus ids (nada de nombres ni registros por entrada).
+#[test]
+fn tras_armar_no_queda_otra_copia() {
+    let (mut c, v) = catalogo();
+    c.armar();
+    let volumen = &c.volumenes[v];
+    assert!(volumen.cambios.is_empty(), "los cambios quedaron dentro de la base");
+    assert_eq!(volumen.por_clave.len(), c.entradas(v));
+    // Un cambio después vive aparte hasta el siguiente armado, y se ve.
+    c.aplicar(v, e(30, 20, "main.rs", false, 900));
+    assert_eq!(c.volumenes[v].cambios.len(), 1);
+    assert_eq!(c.actualizar().fila(0).tamano, 101, "la carpeta conserva su total hasta rearmar");
+    assert_eq!(c.armar().fila(0).tamano, 901);
+    assert!(c.volumenes[v].cambios.is_empty());
+}
+
+#[test]
+fn borrar_y_volver_a_crear_cuenta_una_vez() {
+    let (mut c, v) = catalogo();
+    c.armar();
+    c.aplicar(v, Cambio::Quitar(40));
+    c.aplicar(v, e(40, 5, "a.txt", false, 1));
+    assert_eq!(c.entradas(v), 4);
+    assert_eq!(c.claves(v).filter(|&k| k == 40).count(), 1);
+    assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt", r"C:\Dev", r"C:\Dev\src", r"C:\Dev\src\main.rs"]);
 }
