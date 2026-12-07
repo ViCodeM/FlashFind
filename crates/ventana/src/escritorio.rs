@@ -1,5 +1,5 @@
 //! Lo de FlashFind que vive en el escritorio de Windows y no en una ventana:
-//! la copia única, el atajo global y el icono junto al reloj. Todo avisa por
+//! la copia única, los atajos globales y el icono junto al reloj. Todo avisa por
 //! el canal; lo que les toca a ellos se atiende aquí y lo demás pasa a las
 //! ventanas.
 
@@ -7,13 +7,16 @@ use gpui_kit::AsyncApp;
 
 use crate::combinacion::Combinacion;
 use crate::senal::{Canal, Senal};
-use crate::sistema::atajo::{self, Atajo};
+use crate::sistema::atajo::{self, Atajo, Cual};
 use crate::sistema::bandeja::{self, Bandeja};
 use crate::sistema::unica::{Pedido, Unica};
 use crate::ventanas::Ventanas;
 
 pub struct Escritorio {
     atajo: Atajo,
+    /// El atajo que no se pudo tomar al arrancar y por qué: se avisa al
+    /// publicar por primera vez.
+    sin_tomar: Option<(Cual, String)>,
     bandeja: Bandeja,
     _unica: Option<Unica>,
 }
@@ -30,11 +33,15 @@ impl Escritorio {
             });
         }
         let c = canal.clone();
-        let mut atajo = Atajo::nuevo(move || c.mandar(Senal::Alternar))?;
-        tomar_al_arrancar(&mut atajo);
+        let mut atajo = Atajo::nuevo(move |id| c.mandar(Senal::AtajoPulsado(id)))?;
+        let sin_tomar = [Cual::Barra, Cual::Completa]
+            .into_iter()
+            .filter_map(|cual| tomar_al_arrancar(&mut atajo, cual).map(|motivo| (cual, motivo)))
+            .next();
         let c = canal.clone();
-        let bandeja = Bandeja::crear(atajo.actual(), move |pedido| c.mandar(senal_de(pedido)))?;
-        Ok(Self { atajo, bandeja, _unica: unica })
+        let bandeja = Bandeja::crear(move |pedido| c.mandar(senal_de(pedido)))?;
+        bandeja.mostrar_atajos(atajo.actual(Cual::Barra), atajo.actual(Cual::Completa));
+        Ok(Self { atajo, sin_tomar, bandeja, _unica: unica })
     }
 
     /// Atiende lo suyo; lo demás se lo pasa a las ventanas.
@@ -44,44 +51,62 @@ impl Escritorio {
                 self.bandeja.alternar_inicio();
                 self.publicar(ventanas, cx);
             }
-            Senal::CambiarAtajo => ventanas.cambiar_atajo(self.atajo.actual().cloned(), cx),
-            Senal::GuardarAtajo(nueva) => {
-                ventanas.atajo_guardado(self.guardar_atajo(nueva), cx);
+            Senal::AtajoPulsado(id) => match self.atajo.cual(id) {
+                Some(Cual::Barra) => ventanas.atender(Senal::Alternar, cx),
+                Some(Cual::Completa) => ventanas.atender(Senal::CompletaMaximizada, cx),
+                None => {}
+            },
+            Senal::CambiarAtajo(cual) => ventanas.cambiar_atajo(cual, self.atajo.actual(cual).cloned(), cx),
+            Senal::ProbarAtajo(cual, nueva) => {
+                let resultado = self.atajo.probar(cual, &nueva);
+                ventanas.atajo_probado(nueva, resultado, cx);
+            }
+            Senal::GuardarAtajo(cual, nueva) => {
+                ventanas.atajo_guardado(self.guardar_atajo(cual, nueva), cx);
                 self.publicar(ventanas, cx);
             }
             otra => ventanas.atender(otra, cx),
         }
     }
 
-    /// Cuenta a las ventanas el atajo tomado y si arranca con Windows.
+    /// Si al arrancar un atajo estaba ocupado, abre «Cambiar atajo» para ese
+    /// con el motivo: si no, el atajo no haría nada y nadie sabría por qué.
+    pub fn avisar_al_arrancar(&mut self, ventanas: &mut Ventanas, cx: &mut AsyncApp) {
+        let Some((cual, motivo)) = self.sin_tomar.take() else { return };
+        if crate::prueba::sin_foco() {
+            return;
+        }
+        ventanas.cambiar_atajo(cual, self.atajo.actual(cual).cloned(), cx);
+        ventanas.atajo_guardado(Err(motivo), cx);
+    }
+
+    /// Cuenta a las ventanas los atajos tomados y si arranca con Windows.
     pub fn publicar(&self, ventanas: &Ventanas, cx: &mut AsyncApp) {
-        ventanas.escritorio_al_dia(self.atajo.actual().cloned(), crate::sistema::inicio::prendido(), cx);
+        let atajos = (self.atajo.actual(Cual::Barra).cloned(), self.atajo.actual(Cual::Completa).cloned());
+        ventanas.escritorio_al_dia(atajos, crate::sistema::inicio::prendido(), cx);
     }
 }
 
 impl Escritorio {
     /// Lo toma, y solo si se pudo lo recuerda y lo pone en el menú.
-    fn guardar_atajo(&mut self, nueva: Combinacion) -> Result<(), String> {
-        self.atajo.cambiar(nueva.clone())?;
-        atajo::guardar(&nueva);
-        self.bandeja.mostrar_atajo(self.atajo.actual());
+    fn guardar_atajo(&mut self, cual: Cual, nueva: Combinacion) -> Result<(), String> {
+        self.atajo.cambiar(cual, nueva.clone())?;
+        atajo::guardar(cual, &nueva);
+        self.bandeja.mostrar_atajos(self.atajo.actual(Cual::Barra), self.atajo.actual(Cual::Completa));
         Ok(())
     }
 }
 
 /// El guardado; si otro programa lo tomó, el de fábrica; si tampoco, queda
-/// sin atajo (se abre desde el icono y ahí se elige otro).
-fn tomar_al_arrancar(atajo: &mut Atajo) {
-    let fabrica = Combinacion::de_fabrica();
-    let elegido = atajo::guardado().unwrap_or_else(|| fabrica.clone());
-    if let Err(motivo) = atajo.cambiar(elegido.clone()) {
-        eprintln!("{motivo}");
-        if elegido != fabrica
-            && let Err(motivo) = atajo.cambiar(fabrica)
-        {
-            eprintln!("{motivo}");
-        }
+/// sin atajo. Devuelve por qué no se pudo tomar el guardado, para avisar.
+fn tomar_al_arrancar(atajo: &mut Atajo, cual: Cual) -> Option<String> {
+    let fabrica = cual.de_fabrica();
+    let elegido = atajo::guardado(cual).unwrap_or_else(|| fabrica.clone());
+    let motivo = atajo.cambiar(cual, elegido.clone()).err()?;
+    if elegido != fabrica {
+        let _ = atajo.cambiar(cual, fabrica);
     }
+    Some(motivo)
 }
 
 fn senal_de(pedido: bandeja::Pedido) -> Senal {
@@ -89,7 +114,7 @@ fn senal_de(pedido: bandeja::Pedido) -> Senal {
         bandeja::Pedido::Abrir => Senal::Mostrar,
         bandeja::Pedido::VerTodos => Senal::VerTodos(None),
         bandeja::Pedido::AlternarInicio => Senal::AlternarInicio,
-        bandeja::Pedido::CambiarAtajo => Senal::CambiarAtajo,
+        bandeja::Pedido::CambiarAtajo => Senal::CambiarAtajo(Cual::Barra),
         bandeja::Pedido::Configuracion => Senal::Configuracion,
         bandeja::Pedido::Salir => Senal::Salir,
     }

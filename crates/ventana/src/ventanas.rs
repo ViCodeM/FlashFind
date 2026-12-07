@@ -9,10 +9,11 @@ use crate::busqueda::filtros::Filtros;
 use crate::busqueda::trabajador::{self, Trabajador};
 use crate::cambio_de_atajo::{self, CambioDeAtajo};
 use crate::combinacion::Combinacion;
-use crate::compartido::Compartido;
+use crate::compartido::{Atajos, Compartido};
 use crate::completa::{self, Completa};
 use crate::configuracion::{self, Configuracion};
 use crate::senal::{Canal, Destino, Senal};
+use crate::sistema::atajo::Cual;
 
 pub struct Ventanas {
     barra: (AnyWindowHandle, Entity<Barra>),
@@ -43,7 +44,8 @@ impl Ventanas {
                     let _ = completa.update(cx, |c, cx| c.recibir(numero, respuesta, cx));
                 }
             }
-            Senal::VerTodos(texto) => self.ver_todos(texto, cx),
+            Senal::VerTodos(texto) => self.ver_todos(texto, false, cx),
+            Senal::CompletaMaximizada => self.ver_todos(None, true, cx),
             Senal::Configuracion => self.configurar(cx),
             otra => self.en_la_barra(cx, |b, window, cx| b.atender(otra, window, cx)),
         }
@@ -59,33 +61,46 @@ impl Ventanas {
     }
 
     /// Trae al frente la ventana completa (o la abre si no existe o se cerró).
-    fn ver_todos(&mut self, texto: Option<(String, Filtros)>, cx: &mut AsyncApp) {
+    fn ver_todos(&mut self, texto: Option<(String, Filtros)>, maximizada: bool, cx: &mut AsyncApp) {
         if let Some((ventana, completa)) = &self.completa
             && let Some(completa) = completa.upgrade()
         {
             let pedido = texto.clone();
-            let hecho =
-                cx.update_window(*ventana, |_, window, cx| completa.update(cx, |c, cx| c.buscar(pedido, window, cx)));
+            let hecho = cx.update_window(*ventana, |_, window, cx| {
+                completa.update(cx, |c, cx| c.buscar(pedido, maximizada, window, cx))
+            });
             if hecho.is_ok() {
                 return;
             }
         }
-        self.completa = self.abrir_completa(texto, cx);
+        self.completa = self.abrir_completa(texto, maximizada, cx);
     }
 
-    /// Trae al frente «Cambiar atajo» (o la abre si no existe o se cerró).
-    pub fn cambiar_atajo(&mut self, actual: Option<Combinacion>, cx: &mut AsyncApp) {
+    /// Trae al frente «Cambiar atajo» de ese (o la abre si no existe, se
+    /// cerró o estaba abierta para el otro atajo).
+    pub fn cambiar_atajo(&mut self, cual: Cual, actual: Option<Combinacion>, cx: &mut AsyncApp) {
         if let Some((ventana, cambio)) = &self.atajo
             && let Some(cambio) = cambio.upgrade()
-            && cx.update_window(*ventana, |_, window, cx| cambio.update(cx, |c, cx| c.al_frente(window, cx))).is_ok()
         {
-            return;
+            let traida = cx.update_window(*ventana, |_, window, cx| {
+                cambio.update(cx, |c, cx| {
+                    if c.cual() == cual {
+                        c.al_frente(window, cx);
+                        return true;
+                    }
+                    window.remove_window();
+                    false
+                })
+            });
+            if matches!(traida, Ok(true)) {
+                return;
+            }
         }
         let canal = self.canal.clone();
         self.atajo = cx
             .update(|cx| {
-                gpui_kit::open_window(cambio_de_atajo::opciones(cx), cx, |window, cx| {
-                    cx.new(|cx| CambioDeAtajo::nuevo(actual, canal, window, cx))
+                gpui_kit::open_window(cambio_de_atajo::opciones(cual, cx), cx, |window, cx| {
+                    cx.new(|cx| CambioDeAtajo::nuevo(cual, actual, canal, window, cx))
                 })
             })
             .ok()
@@ -111,9 +126,19 @@ impl Ventanas {
             .map(|(ventana, config)| (ventana, config.downgrade()));
     }
 
-    /// El atajo y «Iniciar con Windows», como quedaron, para «Configuración».
-    pub fn escritorio_al_dia(&self, atajo: Option<Combinacion>, inicio: bool, cx: &mut AsyncApp) {
-        self.compartido.update(cx, |c, cx| c.escritorio_al_dia(atajo, inicio, cx));
+    /// Los atajos y «Iniciar con Windows», como quedaron, para «Configuración».
+    pub fn escritorio_al_dia(&self, atajos: Atajos, inicio: bool, cx: &mut AsyncApp) {
+        self.compartido.update(cx, |c, cx| c.escritorio_al_dia(atajos, inicio, cx));
+    }
+
+    /// Si la que se acaba de pulsar está libre, a la ventanita.
+    pub fn atajo_probado(&self, combinacion: Combinacion, resultado: Result<(), String>, cx: &mut AsyncApp) {
+        if let Some((ventana, cambio)) = &self.atajo
+            && let Some(cambio) = cambio.upgrade()
+        {
+            let _ =
+                cx.update_window(*ventana, |_, _, cx| cambio.update(cx, |c, cx| c.probado(combinacion, resultado, cx)));
+        }
     }
 
     /// Lo que pasó al intentar tomar el atajo nuevo, a la ventanita.
@@ -129,6 +154,7 @@ impl Ventanas {
     fn abrir_completa(
         &self,
         texto: Option<(String, Filtros)>,
+        maximizada: bool,
         cx: &mut AsyncApp,
     ) -> Option<(AnyWindowHandle, WeakEntity<Completa>)> {
         let canal = self.canal.clone();
@@ -138,12 +164,14 @@ impl Ventanas {
         let canal_de_completa = self.canal.clone();
         let (ventana, completa) = cx
             .update(|cx| {
-                gpui_kit::open_window(completa::opciones(cx), cx, |window, cx| {
+                gpui_kit::open_window(completa::opciones(maximizada, cx), cx, |window, cx| {
                     cx.new(|cx| Completa::nueva(trabajador, compartido, canal_de_completa, window, cx))
                 })
             })
             .ok()?;
-        let _ = cx.update_window(ventana, |_, window, cx| completa.update(cx, |c, cx| c.buscar(texto, window, cx)));
+        let _ = cx.update_window(ventana, |_, window, cx| {
+            completa.update(cx, |c, cx| c.buscar(texto, maximizada, window, cx))
+        });
         Some((ventana, completa.downgrade()))
     }
 }

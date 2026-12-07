@@ -135,6 +135,14 @@ impl Nativa {
         }
     }
 
+    /// La agranda a toda la pantalla (también si estaba minimizada).
+    #[cfg(windows)]
+    pub fn maximizar(self) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SW_MAXIMIZE, ShowWindow};
+        // SAFETY: la ventana es de este proceso y sigue viva.
+        unsafe { ShowWindow(self.hwnd(), SW_MAXIMIZE) };
+    }
+
     /// Empieza a estirar desde ese borde: anota dónde están el cursor y la
     /// ventana (en píxeles de pantalla). Los mínimos llegan en píxeles lógicos.
     #[cfg(windows)]
@@ -203,6 +211,9 @@ impl Nativa {
 
     #[cfg(not(windows))]
     pub fn mostrar_al_frente(self) {}
+
+    #[cfg(not(windows))]
+    pub fn maximizar(self) {}
 }
 
 #[cfg(test)]

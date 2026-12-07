@@ -1,5 +1,6 @@
-//! La ventanita «Cambiar atajo», desde el icono junto al reloj: se pulsa la
-//! combinación nueva y se guarda. Quien de verdad la toma es el `Atajo`
+//! La ventanita «Cambiar atajo» (de la barra o de la ventana completa), desde
+//! el icono junto al reloj o «Configuración»: se pulsa la combinación nueva y
+//! se guarda. Quien de verdad la toma es el `Atajo`
 //! (por el canal); si otro programa la usa, aquí se avisa en rojo y el
 //! atajo anterior sigue funcionando.
 
@@ -12,9 +13,11 @@ use gpui_kit::{
 
 use crate::combinacion::{Combinacion, Pulsada};
 use crate::senal::{Canal, Senal};
+use crate::sistema::atajo::Cual;
 use crate::vista::tema::{self, Tema};
 
 pub struct CambioDeAtajo {
+    cual: Cual,
     actual: Option<Combinacion>,
     nueva: Option<Combinacion>,
     error: Option<String>,
@@ -25,10 +28,13 @@ pub struct CambioDeAtajo {
     tema: Tema,
 }
 
-pub fn opciones(cx: &App) -> WindowOptions {
+pub fn opciones(cual: Cual, cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(480.), px(300.)), cx))),
-        titlebar: Some(TitlebarOptions { title: Some("Cambiar atajo — FlashFind".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions {
+            title: Some(format!("Atajo de {} — FlashFind", cual.nombre()).into()),
+            ..Default::default()
+        }),
         kind: WindowKind::Normal,
         is_resizable: false,
         is_minimizable: false,
@@ -38,26 +44,49 @@ pub fn opciones(cx: &App) -> WindowOptions {
 }
 
 impl CambioDeAtajo {
-    pub fn nuevo(actual: Option<Combinacion>, canal: Canal, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn nuevo(
+        cual: Cual,
+        actual: Option<Combinacion>,
+        canal: Canal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let foco = cx.focus_handle();
         window.focus(&foco, cx);
         let avisos = cx.observe_window_appearance(window, |c, window, cx| c.tema = tema::seguir(window, cx));
         avisos.detach();
-        Self {
+        let mut cambio = Self {
+            cual,
             actual,
-            nueva: crate::prueba::atajo(),
+            nueva: None,
             error: None,
             guardando: false,
             foco,
             canal,
             tema: tema::seguir(window, cx),
+        };
+        if let Some(c) = crate::prueba::atajo() {
+            cambio.elegir(c);
         }
+        cambio
+    }
+
+    pub fn cual(&self) -> Cual {
+        self.cual
     }
 
     /// La trae al frente si ya estaba abierta.
     pub fn al_frente(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.activate_window();
         window.focus(&self.foco, cx);
+    }
+
+    /// Si la que se pulsó está libre. Si ya se pulsó otra, no cuenta.
+    pub fn probado(&mut self, combinacion: Combinacion, resultado: Result<(), String>, cx: &mut Context<Self>) {
+        if self.nueva.as_ref() == Some(&combinacion) {
+            self.error = resultado.err();
+            cx.notify();
+        }
     }
 
     /// Lo que contestó el `Atajo`: si se pudo, se cierra.
@@ -82,7 +111,7 @@ impl CambioDeAtajo {
         let pulsada = Pulsada { tecla: &golpe.key, ctrl: m.control, alt: m.alt, shift: m.shift, win: m.platform };
         match Combinacion::de_pulsada(&pulsada) {
             Ok(None) => return,
-            Ok(Some(c)) => (self.nueva, self.error) = (Some(c), None),
+            Ok(Some(c)) => self.elegir(c),
             Err(motivo) => (self.nueva, self.error) = (None, Some(motivo.into())),
         }
         cx.stop_propagation();
@@ -91,17 +120,23 @@ impl CambioDeAtajo {
 
     fn guardar(&mut self, cx: &mut Context<Self>) {
         let Some(nueva) = self.nueva.clone() else { return };
-        if self.guardando {
+        if self.guardando || self.error.is_some() {
             return;
         }
         self.guardando = true;
-        self.canal.mandar(Senal::GuardarAtajo(nueva));
+        self.canal.mandar(Senal::GuardarAtajo(self.cual, nueva));
         cx.notify();
     }
 
     fn de_fabrica(&mut self, cx: &mut Context<Self>) {
-        (self.nueva, self.error) = (Some(Combinacion::de_fabrica()), None);
+        self.elegir(self.cual.de_fabrica());
         cx.notify();
+    }
+
+    /// La pone en la caja y pregunta si está libre: el aviso sale al momento.
+    fn elegir(&mut self, nueva: Combinacion) {
+        self.canal.mandar(Senal::ProbarAtajo(self.cual, nueva.clone()));
+        (self.nueva, self.error) = (Some(nueva), None);
     }
 }
 
@@ -125,7 +160,12 @@ impl Render for CambioDeAtajo {
             .text_color(tema.texto)
             .font_family("Segoe UI")
             .text_size(px(14.))
-            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Cambiar atajo"))
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("Atajo de {}", self.cual.nombre())),
+            )
             .child(fila_actual(actual, tema))
             .child(self.caja(tema))
             .child(self.debajo(tema))
@@ -163,7 +203,7 @@ impl CambioDeAtajo {
     }
 
     fn botones(&self, tema: Tema, cx: &mut Context<Self>) -> Div {
-        let fabrica = Combinacion::de_fabrica();
+        let fabrica = self.cual.de_fabrica();
         div()
             .flex()
             .items_center()
@@ -183,9 +223,9 @@ impl CambioDeAtajo {
 }
 
 impl CambioDeAtajo {
-    /// Azul; apagado hasta que haya una combinación nueva.
+    /// Azul; apagado hasta que haya una combinación nueva y libre.
     fn boton_guardar(&self, tema: Tema, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
-        let listo = self.nueva.is_some() && !self.guardando;
+        let listo = self.nueva.is_some() && self.error.is_none() && !self.guardando;
         let texto = if self.guardando { "Guardando…" } else { "Guardar" };
         boton("guardar", texto, tema.acento, tema.acento, rgba(0xFFFFFFFF))
             .when(!listo, |b| b.opacity(0.5).cursor_default())

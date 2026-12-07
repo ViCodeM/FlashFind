@@ -1,5 +1,6 @@
 //! `flashfind-ventana`: la barra flotante de FlashFind. Arranca escondida;
-//! en pantalla solo queda su icono junto al reloj. Ctrl+Shift+K la muestra.
+//! en pantalla solo queda su icono junto al reloj. Ctrl+Shift+K la muestra y
+//! Ctrl+Alt+Shift+K abre la ventana completa maximizada.
 //! Busca a través del servicio, que es el que lee el disco.
 //!
 //! Desarrollado por Ing. Víctor Maldonado.
@@ -125,7 +126,7 @@ fn arrancar(
             Senal::Mostrar
         });
         if prueba::atajo().is_some() {
-            canal.mandar(Senal::CambiarAtajo);
+            canal.mandar(Senal::CambiarAtajo(sistema::atajo::Cual::Barra));
         }
         if prueba::configuracion().is_some() {
             canal.mandar(Senal::Configuracion);
@@ -145,6 +146,7 @@ fn arrancar(
     let mut ventanas = Ventanas::nuevas(barra, compartido, canal);
     cx.spawn(async move |cx| {
         escritorio.publicar(&ventanas, cx);
+        escritorio.avisar_al_arrancar(&mut ventanas, cx);
         // El atajo, el icono y la copia única viven mientras se atienda.
         while let Some(senal) = recibir.next().await {
             escritorio.atender(senal, &mut ventanas, cx);

@@ -23,14 +23,15 @@ pub enum Pedido {
 pub struct Bandeja {
     _icono: TrayIcon,
     abrir: MenuItem,
+    ver_todos: MenuItem,
     inicio: CheckMenuItem,
 }
 
 impl Bandeja {
     /// `pedir` corre en el hilo de Windows: debe solo avisar, no trabajar.
-    pub fn crear(atajo: Option<&Combinacion>, pedir: impl Fn(Pedido) + Send + Sync + 'static) -> Result<Self, String> {
+    pub fn crear(pedir: impl Fn(Pedido) + Send + Sync + 'static) -> Result<Self, String> {
         let menu = Menu::new();
-        let abrir = MenuItem::new(texto_de_abrir(atajo), true, None);
+        let abrir = MenuItem::new("Abrir FlashFind", true, None);
         let ver_todos = MenuItem::new("Ver todos (ventana completa)", true, None);
         let inicio = CheckMenuItem::new("Iniciar con Windows", true, super::inicio::prendido(), None);
         let cambiar = MenuItem::new("Cambiar atajo…", true, None);
@@ -57,12 +58,13 @@ impl Bandeja {
             (salir.id().clone(), Pedido::Salir),
         ];
         escuchar_clics(opciones, pedir);
-        Ok(Self { _icono: icono, abrir, inicio })
+        Ok(Self { _icono: icono, abrir, ver_todos, inicio })
     }
 
-    /// El menú dice el atajo que de verdad está tomado.
-    pub fn mostrar_atajo(&self, atajo: Option<&Combinacion>) {
-        self.abrir.set_text(texto_de_abrir(atajo));
+    /// El menú dice los atajos que de verdad están tomados.
+    pub fn mostrar_atajos(&self, barra: Option<&Combinacion>, completa: Option<&Combinacion>) {
+        self.abrir.set_text(con_atajo("Abrir FlashFind", barra));
+        self.ver_todos.set_text(con_atajo("Ver todos (ventana completa)", completa));
     }
 
     /// Prende o apaga «Iniciar con Windows»; la palomita queda como quedó
@@ -95,8 +97,8 @@ fn escuchar_clics(opciones: Vec<(MenuId, Pedido)>, pedir: impl Fn(Pedido) + Send
     }));
 }
 
-fn texto_de_abrir(atajo: Option<&Combinacion>) -> String {
-    atajo.map_or_else(|| "Abrir FlashFind".to_string(), |a| format!("Abrir FlashFind ({a})"))
+fn con_atajo(texto: &str, atajo: Option<&Combinacion>) -> String {
+    atajo.map_or_else(|| texto.to_string(), |a| format!("{texto} ({a})"))
 }
 
 /// El mismo icono del programa (va dentro del .exe con el número 1).

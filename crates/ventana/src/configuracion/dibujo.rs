@@ -13,6 +13,8 @@ use super::{Configuracion, Seccion};
 use gpui_kit::component::input::Input;
 
 use crate::ajustes::{Apariencia, CUANTAS, MAXIMO, RECOMENDADAS};
+use crate::combinacion::Combinacion;
+use crate::sistema::atajo::Cual;
 use crate::vista::tema::Tema;
 
 impl Render for Configuracion {
@@ -74,11 +76,10 @@ impl Configuracion {
     fn general(&self, cx: &mut Context<Self>) -> AnyElement {
         let tema = self.tema;
         let c = self.compartido.read(cx);
-        let (atajo, inicio, apariencia) = (c.atajo.clone(), c.inicio, c.ajustes.elegido().apariencia);
-        let teclas = match &atajo {
-            Some(a) => teclas(a.teclas(), tema),
-            None => div().text_color(tema.error).child("ninguno"),
-        };
+        let (inicio, apariencia) = (c.inicio, c.ajustes.elegido().apariencia);
+        let (atajo, atajo_completa) = (c.atajo.clone(), c.atajo_completa.clone());
+        let barra = self.cambio_de_atajo(Cual::Barra, atajo, cx);
+        let completa = self.cambio_de_atajo(Cual::Completa, atajo_completa, cx);
         let temas = Apariencia::TODAS.map(|a| {
             pastilla(a.nombre(), a == apariencia, tema)
                 .on_click(cx.listener(move |c, _, _, cx| c.elegir_apariencia(a, cx)))
@@ -87,9 +88,13 @@ impl Configuracion {
             .child(fila(
                 "Atajo para abrir la barra",
                 "La combinación que muestra la barra desde cualquier programa.",
-                div().flex().items_center().gap_2().child(teclas).child(
-                    enlace("cambiar-atajo", "Cambiar", tema).on_click(cx.listener(|c, _, _, _| c.cambiar_atajo())),
-                ),
+                barra,
+                tema,
+            ))
+            .child(fila(
+                "Atajo para la ventana completa",
+                "Abre la ventana completa maximizada desde cualquier programa.",
+                completa,
                 tema,
             ))
             .child(fila(
@@ -100,6 +105,25 @@ impl Configuracion {
             ))
             .child(fila("Tema", "Claro, oscuro o el mismo que usa Windows.", grupo(temas), tema))
             .into_any_element()
+    }
+
+    /// Las teclas del atajo y su «Cambiar».
+    fn cambio_de_atajo(&self, cual: Cual, atajo: Option<Combinacion>, cx: &mut Context<Self>) -> Div {
+        let tema = self.tema;
+        let teclas = match &atajo {
+            Some(a) => teclas(a.teclas(), tema),
+            None => div().text_color(tema.error).child("ninguno"),
+        };
+        let id = match cual {
+            Cual::Barra => "cambiar-atajo",
+            Cual::Completa => "cambiar-atajo-completa",
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(teclas)
+            .child(enlace(id, "Cambiar", tema).on_click(cx.listener(move |c, _, _, _| c.cambiar_atajo(cual))))
     }
 
     fn busqueda(&self, cx: &mut Context<Self>) -> AnyElement {

@@ -17,6 +17,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use crate::ajustes::{self, Apariencia, Elegido};
 use crate::compartido::{AjustesCambiados, Compartido};
 use crate::senal::{Canal, Senal};
+use crate::sistema::atajo::Cual;
 use crate::vista::tema::{self, Tema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -163,8 +164,8 @@ impl Configuracion {
         self.canal.mandar(Senal::AlternarInicio);
     }
 
-    fn cambiar_atajo(&mut self) {
-        self.canal.mandar(Senal::CambiarAtajo);
+    fn cambiar_atajo(&mut self, cual: Cual) {
+        self.canal.mandar(Senal::CambiarAtajo(cual));
     }
 
     fn tecla(&mut self, evento: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
