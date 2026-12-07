@@ -1,6 +1,6 @@
 //! El icono junto al reloj: lo único de FlashFind que se ve mientras la
-//! barra está escondida. Clic: abre la barra. Doble clic: la ventana
-//! completa. Clic derecho: Abrir, Ver todos, Configuración,
+//! barra está escondida. Clic: la ventana completa (la barra flotante va con
+//! su atajo). Clic derecho: Abrir ventana completa, Abrir barra, Configuración,
 //! Iniciar con Windows (con palomita), Cambiar atajo y Salir.
 
 use std::sync::Arc;
@@ -31,15 +31,15 @@ impl Bandeja {
     /// `pedir` corre en el hilo de Windows: debe solo avisar, no trabajar.
     pub fn crear(pedir: impl Fn(Pedido) + Send + Sync + 'static) -> Result<Self, String> {
         let menu = Menu::new();
-        let abrir = MenuItem::new("Abrir FlashFind", true, None);
-        let ver_todos = MenuItem::new("Ver todos (ventana completa)", true, None);
+        let abrir = MenuItem::new(ABRIR_BARRA, true, None);
+        let ver_todos = MenuItem::new(ABRIR_COMPLETA, true, None);
         let inicio = CheckMenuItem::new("Iniciar con Windows", true, super::inicio::prendido(), None);
         let cambiar = MenuItem::new("Cambiar atajo…", true, None);
         let configuracion = MenuItem::new("Configuración…", true, None);
         let salir = MenuItem::new("Salir", true, None);
         let raya = PredefinedMenuItem::separator();
         let raya2 = PredefinedMenuItem::separator();
-        menu.append_items(&[&abrir, &ver_todos, &raya, &inicio, &cambiar, &configuracion, &raya2, &salir])
+        menu.append_items(&[&ver_todos, &abrir, &raya, &inicio, &cambiar, &configuracion, &raya2, &salir])
             .map_err(|e| e.to_string())?;
         let icono = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
@@ -63,8 +63,8 @@ impl Bandeja {
 
     /// El menú dice los atajos que de verdad están tomados.
     pub fn mostrar_atajos(&self, barra: Option<&Combinacion>, completa: Option<&Combinacion>) {
-        self.abrir.set_text(con_atajo("Abrir FlashFind", barra));
-        self.ver_todos.set_text(con_atajo("Ver todos (ventana completa)", completa));
+        self.abrir.set_text(con_atajo(ABRIR_BARRA, barra));
+        self.ver_todos.set_text(con_atajo(ABRIR_COMPLETA, completa));
     }
 
     /// Prende o apaga «Iniciar con Windows»; la palomita queda como quedó
@@ -77,8 +77,8 @@ impl Bandeja {
     }
 }
 
-/// Cada opción del menú manda su pedido. En el icono: un clic abre la barra
-/// y doble clic la ventana completa (la barra se esconde sola al perder el foco).
+/// Cada opción del menú manda su pedido. Un clic en el icono abre la ventana
+/// completa (Victor, 2026-12-07): sin doble clic, que antes abría las dos.
 fn escuchar_clics(opciones: Vec<(MenuId, Pedido)>, pedir: impl Fn(Pedido) + Send + Sync + 'static) {
     let pedir = Arc::new(pedir);
     let desde_menu = pedir.clone();
@@ -87,15 +87,15 @@ fn escuchar_clics(opciones: Vec<(MenuId, Pedido)>, pedir: impl Fn(Pedido) + Send
             desde_menu(*pedido);
         }
     })));
-    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| match e {
-        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
-            pedir(Pedido::Abrir)
+    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            pedir(Pedido::VerTodos);
         }
-        // Doble clic: la ventana completa (Victor, 2026-12-05).
-        TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => pedir(Pedido::VerTodos),
-        _ => {}
     }));
 }
+
+const ABRIR_COMPLETA: &str = "Abrir ventana completa";
+const ABRIR_BARRA: &str = "Abrir barra";
 
 fn con_atajo(texto: &str, atajo: Option<&Combinacion>) -> String {
     atajo.map_or_else(|| texto.to_string(), |a| format!("{texto} ({a})"))

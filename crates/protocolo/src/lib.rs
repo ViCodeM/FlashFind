@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 pub use marco::{TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO, enviar, recibir};
 
 /// Cambia si cambia cualquier mensaje: un cliente de otra versión no se entiende.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 /// Nombre de la tubería del servicio en Windows.
 pub const TUBERIA: &str = r"\\.\pipe\FlashFind";
@@ -33,6 +33,49 @@ pub const FILAS_POR_PAGINA_MAXIMO: u32 = 1_000;
 pub enum TipoConexion {
     Consultas,
     Avisos,
+    /// Ver y cambiar qué se indexa: [`PedidoIndice`] y [`RespuestaIndice`].
+    Indice,
+}
+
+/// Lo que el usuario eligió indexar. De fábrica, todo: todas las unidades
+/// y ninguna carpeta excluida (igual que Everything).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AjustesIndice {
+    /// Letras de las unidades que no se indexan.
+    pub sin_unidades: Vec<char>,
+    /// Carpetas que no entran al índice, con su ruta completa.
+    pub excluidas: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PedidoIndice {
+    Estado,
+    /// Guarda los ajustes y rearma el índice leyendo el disco otra vez.
+    Guardar(AjustesIndice),
+    /// Lee el disco otra vez con los mismos ajustes.
+    Reconstruir,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EstadoIndice {
+    /// Las unidades del equipo que se pueden indexar (fijas y extraíbles).
+    pub unidades: Vec<char>,
+    pub ajustes: AjustesIndice,
+    pub entradas: u64,
+    /// Última vez que cambió el índice, en segundos desde 1970 (UTC); 0 si aún no.
+    pub actualizado: i64,
+    /// Si esta conexión puede cambiar los ajustes: solo quien está sentado
+    /// frente al equipo (la sesión de la consola).
+    pub puede_cambiar: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RespuestaIndice {
+    Estado(EstadoIndice),
+    /// Aceptado: el servicio se reinicia y vuelve a leer el disco.
+    Reconstruyendo,
+    /// No se hizo, y por qué (para mostrarlo tal cual).
+    Rechazado(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

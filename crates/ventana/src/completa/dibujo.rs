@@ -68,52 +68,43 @@ impl Completa {
     /// El campo como los de Nucleo: tarjeta con borde; «Aa» y «ab» al lado.
     fn cabeza(&self, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
-        let busqueda = &self.buscador.busqueda;
+        let configurar = engrane(tema)
+            .tooltip(crate::vista::letrero::de("Configuración", tema))
+            .on_click(cx.listener(|c, _, _, _| c.configurar()));
         div()
             .flex()
             .flex_none()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(40.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px(px(12.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(tema.borde)
-                    .bg(tema.fondo)
-                    .child(Icon::new(IconName::Search).text_color(tema.tenue))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_size(px(15.))
-                            .child(Input::new(&self.entrada).appearance(false).cleanable(true)),
-                    ),
-            )
-            .child(
-                partes::opcion("Aa", busqueda.distinguir_mayusculas, tema)
-                    .tooltip(crate::vista::letrero::de("Distinguir mayúsculas y minúsculas", tema))
-                    .on_click(cx.listener(|c, _, _, cx| c.alternar(true, cx))),
-            )
-            .child(
-                partes::opcion("ab", busqueda.palabra_completa, tema)
-                    .tooltip(crate::vista::letrero::de("Buscar solo la palabra completa", tema))
-                    .underline()
-                    .on_click(cx.listener(|c, _, _, cx| c.alternar(false, cx))),
-            )
+            .child(self.campo())
+            .children(partes::aa_y_ab(&self.buscador.busqueda, tema, Self::alternar, cx))
             .child(filtros::boton(self, cx))
-            .child(
-                engrane(tema)
-                    .tooltip(crate::vista::letrero::de("Configuración", tema))
-                    .on_click(cx.listener(|c, _, _, _| c.configurar())),
-            )
+            .child(configurar)
+    }
+
+    /// La tarjeta del buscador: lupa y campo.
+    fn campo(&self) -> Div {
+        let tema = self.tema;
+        let entrada = div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .text_size(px(15.))
+            .child(Input::new(&self.entrada).appearance(false).cleanable(true));
+        div()
+            .flex_1()
+            .min_w_0()
+            .h(px(40.))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px(px(12.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(tema.borde)
+            .bg(tema.fondo)
+            .child(Icon::new(IconName::Search).text_color(tema.tenue))
+            .child(entrada)
     }
 
     /// La tarjeta con los encabezados y la lista (o un aviso).

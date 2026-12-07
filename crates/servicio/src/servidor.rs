@@ -5,10 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
-use flashfind_protocolo::tuberia::{Escucha, conectar};
+use flashfind_protocolo::tuberia::{Escucha, conectar, es_de_la_consola};
 
-use crate::atencion::{Buscador, atender};
-use crate::avisos::Repartidor;
+use crate::atencion::{Partes, atender};
 
 /// Más conexiones a la vez que esto se rechazan: nadie puede llenar el
 /// servicio de hilos abriendo conexiones sin fin.
@@ -22,10 +21,10 @@ pub struct Servidor {
 
 impl Servidor {
     /// Reserva la tubería y empieza a escuchar. Falla si otro ya la tiene.
-    pub fn iniciar(nombre: &str, buscador: Arc<dyn Buscador>, repartidor: Arc<Repartidor>) -> io::Result<Self> {
+    pub fn iniciar(nombre: &str, partes: Arc<Partes>) -> io::Result<Self> {
         let escucha = Escucha::nueva(nombre)?;
         let parar = Arc::new(AtomicBool::new(false));
-        let bucle = Bucle { escucha, buscador, repartidor, parar: Arc::clone(&parar), abiertas: Arc::default() };
+        let bucle = Bucle { escucha, partes, parar: Arc::clone(&parar), abiertas: Arc::default() };
         let hilo = std::thread::Builder::new().name("tubería".into()).spawn(move || bucle.correr())?;
         Ok(Self { nombre: nombre.to_string(), parar, hilo: Some(hilo) })
     }
@@ -43,8 +42,7 @@ impl Servidor {
 
 struct Bucle {
     escucha: Escucha,
-    buscador: Arc<dyn Buscador>,
-    repartidor: Arc<Repartidor>,
+    partes: Arc<Partes>,
     parar: Arc<AtomicBool>,
     abiertas: Arc<AtomicUsize>,
 }
@@ -66,10 +64,10 @@ impl Bucle {
             self.abiertas.fetch_sub(1, Ordering::SeqCst);
             return;
         }
-        let (buscador, repartidor, abiertas) =
-            (Arc::clone(&self.buscador), Arc::clone(&self.repartidor), Arc::clone(&self.abiertas));
+        let (partes, abiertas) = (Arc::clone(&self.partes), Arc::clone(&self.abiertas));
         let lanzado = std::thread::Builder::new().name("conexión".into()).spawn(move || {
-            if let Err(e) = atender(conexion, buscador.as_ref(), &repartidor) {
+            let puede_cambiar = es_de_la_consola(&conexion);
+            if let Err(e) = atender(conexion, &partes, puede_cambiar) {
                 eprintln!("Conexión cerrada: {e}");
             }
             abiertas.fetch_sub(1, Ordering::SeqCst);
@@ -90,6 +88,9 @@ mod pruebas {
     };
 
     use super::*;
+    use crate::administracion::pruebas::Anota;
+    use crate::atencion::Buscador;
+    use crate::avisos::Repartidor;
 
     struct Fijo;
 
@@ -100,6 +101,10 @@ mod pruebas {
         fn entradas(&self) -> u64 {
             3
         }
+    }
+
+    fn partes(avisos: Arc<Repartidor>) -> Arc<Partes> {
+        Arc::new(Partes { buscador: Box::new(Fijo), avisos, administrador: Box::new(Anota::default()) })
     }
 
     fn nombre_unico() -> String {
@@ -119,7 +124,7 @@ mod pruebas {
     fn contesta_y_avisa_por_la_tuberia_y_se_detiene() {
         let nombre = nombre_unico();
         let repartidor = Arc::new(Repartidor::default());
-        let servidor = Servidor::iniciar(&nombre, Arc::new(Fijo), Arc::clone(&repartidor)).unwrap();
+        let servidor = Servidor::iniciar(&nombre, partes(Arc::clone(&repartidor))).unwrap();
 
         let mut avisos = abrir(&nombre, TipoConexion::Avisos);
         let mut consultas = abrir(&nombre, TipoConexion::Consultas);
@@ -150,6 +155,6 @@ mod pruebas {
     fn no_arranca_si_otro_tiene_la_tuberia() {
         let nombre = nombre_unico();
         let _otro = Escucha::nueva(&nombre).unwrap();
-        assert!(Servidor::iniciar(&nombre, Arc::new(Fijo), Arc::default()).is_err());
+        assert!(Servidor::iniciar(&nombre, partes(Arc::default())).is_err());
     }
 }

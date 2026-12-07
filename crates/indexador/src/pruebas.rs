@@ -112,11 +112,11 @@ fn destino(candidatas: Vec<(&'static str, Arc<FuenteFalsa>)>) -> Destino {
 }
 
 fn sin_guardar() -> Opciones {
-    Opciones { separador: '\\', archivo: None, cambios_para_guardar: 1 }
+    Opciones { separador: '\\', archivo: None, cambios_para_guardar: 1, excluidas: Vec::new() }
 }
 
 fn guardando_en(ruta: &Path) -> Opciones {
-    Opciones { separador: '\\', archivo: Some(ruta.to_path_buf()), cambios_para_guardar: 1 }
+    Opciones { separador: '\\', archivo: Some(ruta.to_path_buf()), cambios_para_guardar: 1, excluidas: Vec::new() }
 }
 
 fn nombres(indexador: &Indexador) -> Vec<String> {
@@ -284,4 +284,97 @@ fn lo_que_cambio_con_el_programa_cerrado_ya_esta_en_el_primer_indice() {
     // Sin esperar ningún evento: el primer índice ya trae lo pendiente.
     assert_eq!(nombres(&indexador), ["a.txt", "creado.txt"]);
     assert!(matches!(indexador.guardar(), Ok(Some(_))), "hubo cambios: hay que guardar");
+}
+
+/// Una USB de prueba: su vigilante solo despierta con el corte, y cuenta
+/// cuántos hay abiertos (uno abierto es la unidad tomada).
+struct Usb {
+    raiz: &'static str,
+    nombres: Vec<&'static str>,
+    abiertos: Arc<AtomicUsize>,
+}
+
+struct VigilanteUsb {
+    despertar: Receiver<()>,
+    emisor: Sender<()>,
+    abiertos: Arc<AtomicUsize>,
+}
+
+impl FuenteVolumen for Usb {
+    fn raiz(&self) -> &str {
+        self.raiz
+    }
+    fn clave_raiz(&self) -> u64 {
+        0
+    }
+    fn enumerar(&self, destino: &mut dyn FnMut(EntradaNueva)) -> Result<(), ErrorFuente> {
+        self.nombres.iter().zip(100..).for_each(|(n, clave)| destino(e(clave, n)));
+        Ok(())
+    }
+    fn vigilar(&self) -> Result<Box<dyn VigilanteCambios>, ErrorFuente> {
+        self.abiertos.fetch_add(1, Ordering::SeqCst);
+        let (emisor, despertar) = channel();
+        Ok(Box::new(VigilanteUsb { despertar, emisor, abiertos: Arc::clone(&self.abiertos) }))
+    }
+}
+
+impl VigilanteCambios for VigilanteUsb {
+    fn esperar(&mut self, _: &mut dyn FnMut(Cambio)) -> Result<(), ErrorFuente> {
+        let _ = self.despertar.recv();
+        Err(ErrorFuente::SinPermiso("cortado".into()))
+    }
+    fn corte(&self) -> Option<flashfind_dominio::Corte> {
+        let emisor = Mutex::new(self.emisor.clone());
+        Some(Arc::new(move || {
+            let _ = emisor.lock().unwrap().send(());
+        }))
+    }
+}
+
+impl Drop for VigilanteUsb {
+    fn drop(&mut self) {
+        self.abiertos.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn usb(raiz: &'static str, nombres: Vec<&'static str>, abiertos: &Arc<AtomicUsize>) -> Destino {
+    let fuente = Usb { raiz, nombres, abiertos: Arc::clone(abiertos) };
+    Destino { nombre: raiz.into(), candidatas: vec![Candidata { tipo: "falsa", fuente: Arc::new(fuente) }] }
+}
+
+#[test]
+fn una_usb_conectada_en_vivo_se_lee_y_se_vigila_una_vez() {
+    let (f, _cambios) = fuente(vec![e(1, "a.txt")]);
+    let Arranque { indexador, eventos, .. } = Indexador::iniciar(vec![destino(vec![("falsa", f)])], sin_guardar());
+    let abiertos = Arc::new(AtomicUsize::new(0));
+    let carga = indexador.agregar(usb("E:", vec!["foto.jpg"], &abiertos)).expect("se agrega");
+    assert_eq!(carga.entradas, 1);
+    esperar(&eventos, |ev| matches!(ev, Evento::Actualizado { .. }));
+    assert!(nombres(&indexador).contains(&"foto.jpg".to_string()));
+    assert!(indexador.agregar(usb("e:\\", vec!["otra.jpg"], &abiertos)).is_none(), "ya se vigila");
+    assert_eq!(abiertos.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn al_quitar_una_usb_se_suelta_y_sale_del_indice_y_puede_volver() {
+    let (f, _cambios) = fuente(vec![e(1, "a.txt")]);
+    let Arranque { indexador, eventos, .. } = Indexador::iniciar(vec![destino(vec![("falsa", f)])], sin_guardar());
+    let abiertos = Arc::new(AtomicUsize::new(0));
+    indexador.agregar(usb("E:", vec!["foto.jpg"], &abiertos)).unwrap();
+    esperar(&eventos, |ev| matches!(ev, Evento::Actualizado { .. }));
+
+    assert!(indexador.quitar("E:"));
+    assert_eq!(abiertos.load(Ordering::SeqCst), 0, "la unidad quedó libre al volver");
+    esperar(&eventos, |ev| matches!(ev, Evento::Actualizado { .. }));
+    assert_eq!(nombres(&indexador), ["a.txt"]);
+    assert!(!indexador.quitar("E:"), "ya no estaba");
+    assert!(
+        !eventos.try_iter().any(|ev| matches!(ev, Evento::VigilanciaCaida { .. } | Evento::SinVigilancia { .. })),
+        "soltarla no es una caída"
+    );
+
+    indexador.agregar(usb("E:", vec!["vuelta.jpg"], &abiertos)).unwrap();
+    esperar(&eventos, |ev| matches!(ev, Evento::Actualizado { .. }));
+    assert!(nombres(&indexador).contains(&"vuelta.jpg".to_string()));
+    assert_eq!(indexador.vigiladas(), ["X:", "E:"]);
 }

@@ -5,6 +5,7 @@
 use rustc_hash::FxHashMap;
 
 use super::volumen::{Registro, Volumen};
+use crate::excluidas::Excluidas;
 use crate::indice::{Base, Crudas, HUERFANA, IdEntrada, SIN_PADRE, armar};
 
 /// En `piezas`, estos bits dicen de dónde sale (el resto es su número); sin
@@ -29,14 +30,14 @@ enum Pieza<'a> {
 }
 
 /// Arma la base con lo que hay ahora en los volúmenes.
-pub(super) fn armar_base(vieja: Option<&Base>, volumenes: &[Volumen], separador: char) -> Base {
+pub(super) fn armar_base(vieja: Option<&Base>, volumenes: &[Volumen], separador: char, excluidas: &Excluidas) -> Base {
     let mut origen = Origen { vieja, piezas: Vec::new(), padres: Vec::new(), cambios: Vec::new(), raices: Vec::new() };
     // Para cada id de la base anterior que sigue igual, su posición aquí.
     let mut posicion_de = vieja.map_or_else(Vec::new, |b| vec![HUERFANA; b.len()]);
     let raices: Vec<u32> = volumenes.iter().map(|v| origen.poner_volumen(v, &mut posicion_de)).collect();
     drop(posicion_de);
     let padres = std::mem::take(&mut origen.padres);
-    armar(&origen, &padres, &raices, separador)
+    armar(&origen, &padres, &raices, separador, excluidas)
 }
 
 impl<'a> Origen<'a> {
@@ -50,7 +51,13 @@ impl<'a> Origen<'a> {
     /// luego dice el padre de cada uno. Devuelve la posición de la raíz.
     fn poner_volumen(&mut self, v: &'a Volumen, posicion_de: &mut [u32]) -> u32 {
         self.raices.push((&v.raiz, v.clave_raiz));
-        let raiz = self.agregar((self.raices.len() - 1) as u32 | RAIZ, SIN_PADRE);
+        // Una unidad desconectada deja su raíz huérfana: no entra, y las
+        // demás conservan su lugar.
+        let padre = if v.fuera { HUERFANA } else { SIN_PADRE };
+        let raiz = self.agregar((self.raices.len() - 1) as u32 | RAIZ, padre);
+        if v.fuera {
+            return raiz;
+        }
         let desde = self.piezas.len();
         self.poner_lo_que_sigue_igual(v, posicion_de);
         let de_cambios = self.poner_cambios(v);

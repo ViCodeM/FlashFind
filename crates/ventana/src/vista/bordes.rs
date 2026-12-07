@@ -3,8 +3,8 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, Context, CursorStyle, DispatchPhase, InteractiveElement, IntoElement, MouseButton, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Styled, canvas, div, px,
+    AnyElement, Context, CursorStyle, DispatchPhase, Entity, InteractiveElement, IntoElement, MouseButton,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Styled, Window, canvas, div, px,
 };
 
 use super::medidas::BORDE;
@@ -35,25 +35,22 @@ pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> impl IntoElement {
 /// tiene el ratón capturado desde que se apretó el botón.
 fn seguir_al_cursor(cx: &mut Context<Barra>) -> impl IntoElement {
     let barra = cx.entity();
-    canvas(
-        |_, _, _| {},
-        move |_, _, window, _| {
-            let al_mover = barra.clone();
-            window.on_mouse_event(move |_: &MouseMoveEvent, fase, window, cx| {
-                if fase == DispatchPhase::Bubble {
-                    al_mover.read(cx).estirar(window);
-                }
-            });
-            let al_soltar = barra.clone();
-            window.on_mouse_event(move |evento: &MouseUpEvent, fase, window, cx| {
-                if fase == DispatchPhase::Bubble && evento.button == MouseButton::Left {
-                    al_soltar.update(cx, |b, cx| b.terminar_de_estirar(window, cx));
-                }
-            });
-        },
-    )
-    .absolute()
-    .size_0()
+    canvas(|_, _, _| {}, move |_, _, window, _| escuchar_el_raton(&barra, window)).absolute().size_0()
+}
+
+fn escuchar_el_raton(barra: &Entity<Barra>, window: &mut Window) {
+    let al_mover = barra.clone();
+    window.on_mouse_event(move |_: &MouseMoveEvent, fase, window, cx| {
+        if fase == DispatchPhase::Bubble {
+            al_mover.read(cx).estirar(window);
+        }
+    });
+    let al_soltar = barra.clone();
+    window.on_mouse_event(move |evento: &MouseUpEvent, fase, window, cx| {
+        if fase == DispatchPhase::Bubble && evento.button == MouseButton::Left {
+            al_soltar.update(cx, |b, cx| b.terminar_de_estirar(window, cx));
+        }
+    });
 }
 
 fn franja(borde: Borde, cursor: CursorStyle, cx: &mut Context<Barra>) -> AnyElement {

@@ -2,6 +2,7 @@
 //! que en modo consola: indexa todas las unidades, escucha en la tubería y,
 //! al pedírsele parar, guarda el índice.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
@@ -9,42 +10,107 @@ use flashfind_indexador::{Arranque, CAMBIOS_PARA_GUARDAR, Carga, Indexador, Opci
 use flashfind_plataforma::{TipoFuente, destino, rutas, todas_las_unidades};
 use flashfind_protocolo::TUBERIA;
 
+use crate::ajustes::ArchivoAjustes;
+use crate::atencion::Partes;
 use crate::avisos::{self, Repartidor};
+use crate::en_vivo;
 use crate::registro::Registro;
+use crate::reinicio::{DelServicio, Sistema};
 use crate::servidor::Servidor;
 
 /// Corre hasta que llegue algo por `parar`. Llama a `listo` cuando ya
 /// contesta por la tubería.
 pub fn trabajar(parar: &Receiver<()>, registro: &Registro, listo: impl FnOnce()) -> Result<(), String> {
     let archivo = rutas::indice_del_servicio();
-    if let Some(carpeta) = archivo.as_deref().and_then(std::path::Path::parent) {
-        rutas::preparar_carpeta_privada(carpeta)
-            .map_err(|e| format!("No se pudo preparar la carpeta {}: {e}", carpeta.display()))?;
-    }
-    let destinos = todas_las_unidades().iter().map(|d| destino(d, TipoFuente::Auto)).collect();
-    let opciones =
-        Opciones { separador: std::path::MAIN_SEPARATOR, archivo, cambios_para_guardar: CAMBIOS_PARA_GUARDAR };
-    let Arranque { indexador, eventos, cargas, avisos } = Indexador::iniciar(destinos, opciones);
+    let carpeta = archivo.as_deref().and_then(Path::parent).map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    rutas::preparar_carpeta_privada(&carpeta)
+        .map_err(|e| format!("No se pudo preparar la carpeta {}: {e}", carpeta.display()))?;
+    let ajustes = ArchivoAjustes::en(carpeta.clone());
+    let Arranque { indexador, eventos, cargas, avisos } = iniciar(&ajustes, archivo, registro);
     avisos.iter().for_each(|aviso| registro.anotar(aviso));
     cargas.iter().for_each(|carga| registro.anotar(&describir(carga)));
 
     let repartidor = Arc::new(Repartidor::default());
     registro.copia().escuchar_problemas(repartidor.suscribir());
     avisos::escuchar(eventos, Arc::clone(&repartidor));
-    let servidor = Servidor::iniciar(TUBERIA, Arc::new(indexador.clone()), repartidor)
-        .map_err(|e| format!("No se pudo abrir la tubería {TUBERIA}: {e}"))?;
+    repartidor.marcar_al_dia();
+    let servidor = abrir_tuberia(&indexador, repartidor, ArchivoAjustes::en(carpeta.clone()))?;
+    // Sin esto el servicio sirve igual; solo no ve las USB que se conecten después.
+    let unidades = en_vivo::seguir_unidades(&indexador, ArchivoAjustes::en(carpeta), registro)
+        .inspect_err(|e| registro.anotar(e))
+        .ok();
     registro.anotar(&format!("Listo: {} entradas, escuchando en {TUBERIA}", indexador.indice().len()));
     listo();
 
     // Se espera sin gastar nada; el mensaje llega cuando Windows pide parar.
     let _ = parar.recv();
     servidor.detener();
+    drop(unidades);
+    guardar_al_parar(&indexador, &ajustes, registro);
+    Ok(())
+}
+
+/// Con lo que eligió el usuario. Si pidió reconstruir, sin el índice guardado.
+fn iniciar(ajustes: &ArchivoAjustes, archivo: Option<PathBuf>, registro: &Registro) -> Arranque {
+    if ajustes.tomar_releer() {
+        if let Some(viejo) = &archivo {
+            let _ = std::fs::remove_file(viejo);
+        }
+        registro.anotar("Se pidió reconstruir: se lee el disco desde cero");
+    }
+    let elegidos = ajustes.leer();
+    let destinos = en_vivo::prendidas(&elegidos.sin_unidades).iter().map(|d| destino(d, TipoFuente::Auto)).collect();
+    let opciones = Opciones {
+        separador: std::path::MAIN_SEPARATOR,
+        archivo,
+        cambios_para_guardar: CAMBIOS_PARA_GUARDAR,
+        excluidas: elegidos.excluidas,
+    };
+    Indexador::iniciar(destinos, opciones)
+}
+
+fn abrir_tuberia(indexador: &Indexador, avisos: Arc<Repartidor>, ajustes: ArchivoAjustes) -> Result<Servidor, String> {
+    let sistema = DelEquipo { indexador: indexador.clone() };
+    let administrador = DelServicio::nuevo(ajustes, Arc::clone(&avisos), Box::new(sistema));
+    let partes = Partes { buscador: Box::new(indexador.clone()), avisos, administrador: Box::new(administrador) };
+    Servidor::iniciar(TUBERIA, Arc::new(partes)).map_err(|e| format!("No se pudo abrir la tubería {TUBERIA}: {e}"))
+}
+
+/// Si al arrancar se va a releer el disco, guardar sería tiempo perdido.
+fn guardar_al_parar(indexador: &Indexador, ajustes: &ArchivoAjustes, registro: &Registro) {
+    if ajustes.hay_que_releer() {
+        registro.anotar("Detenido para leer el disco otra vez; no se guarda el índice");
+        return;
+    }
     match indexador.guardar() {
         Ok(Some(bytes)) => registro.anotar(&format!("Detenido; índice guardado ({bytes} bytes)")),
         Ok(None) => registro.anotar("Detenido; el índice guardado ya estaba al día"),
         Err(motivo) => registro.anotar(&format!("Detenido sin guardar: {motivo}")),
     }
-    Ok(())
+}
+
+/// El equipo de verdad: sus unidades, el índice y el administrador de servicios.
+struct DelEquipo {
+    indexador: Indexador,
+}
+
+impl Sistema for DelEquipo {
+    fn unidades(&self) -> Vec<char> {
+        todas_las_unidades().iter().filter_map(|u| u.chars().next()).collect()
+    }
+
+    fn entradas(&self) -> u64 {
+        self.indexador.indice().len() as u64
+    }
+
+    /// Lanza `flashfind-servicio reiniciar` aparte: detiene este proceso y lo
+    /// vuelve a arrancar. Sigue vivo aunque este se cierre.
+    fn reiniciar(&self) -> std::io::Result<()> {
+        use std::os::windows::process::CommandExt;
+        const APARTE_Y_SIN_VENTANA: u32 = 0x0000_0008 | 0x0800_0000; // DETACHED_PROCESS | CREATE_NO_WINDOW
+        let programa = std::env::current_exe()?;
+        std::process::Command::new(programa).arg("reiniciar").creation_flags(APARTE_Y_SIN_VENTANA).spawn().map(drop)
+    }
 }
 
 fn describir(carga: &Carga) -> String {

@@ -73,13 +73,7 @@ impl Operaciones {
             Accion::CopiarArchivo => acciones::copiar_archivo(&ruta)
                 .map(|()| Desenlace::Aviso("Archivo copiado: pégalo con Ctrl+V en una carpeta".into())),
             Accion::Renombrar => {
-                let nombre = nombre_de(&ruta);
-                let entrada = cx.new(|cx| InputState::new(window, cx).default_value(nombre));
-                entrada.update(cx, |e, cx| {
-                    e.select_all(window, cx);
-                    e.focus(window, cx);
-                });
-                self.dialogo = Some(Dialogo::Renombrar { ruta, entrada, error: None });
+                self.abrir_renombrar(ruta, window, cx);
                 Ok(Desenlace::Nada)
             }
             Accion::Papelera => {
@@ -93,22 +87,35 @@ impl Operaciones {
     /// Enter o el botón principal del diálogo.
     pub fn confirmar(&mut self, cx: &App) -> Desenlace {
         match self.dialogo.take() {
-            Some(Dialogo::Renombrar { ruta, entrada, .. }) => {
-                let nuevo = entrada.read(cx).value().to_string();
-                match acciones::renombrar(&ruta, &nuevo) {
-                    Ok(destino) => Desenlace::Aviso(format!("Renombrado a «{}»", nombre_de(&destino))),
-                    Err(error) => {
-                        // Se queda abierto para corregir el nombre.
-                        self.dialogo = Some(Dialogo::Renombrar { ruta, entrada, error: Some(error) });
-                        Desenlace::Nada
-                    }
-                }
-            }
+            Some(Dialogo::Renombrar { ruta, entrada, .. }) => self.renombrar(ruta, entrada, cx),
             Some(Dialogo::Papelera { ruta }) => match acciones::a_la_papelera(&ruta) {
                 Ok(()) => Desenlace::Aviso(format!("«{}» se envió a la papelera", nombre_de(&ruta))),
                 Err(error) => Desenlace::Error(error),
             },
             None => Desenlace::Nada,
+        }
+    }
+
+    /// El diálogo con el nombre actual ya elegido, listo para escribir encima.
+    fn abrir_renombrar(&mut self, ruta: PathBuf, window: &mut Window, cx: &mut App) {
+        let nombre = nombre_de(&ruta);
+        let entrada = cx.new(|cx| InputState::new(window, cx).default_value(nombre));
+        entrada.update(cx, |e, cx| {
+            e.select_all(window, cx);
+            e.focus(window, cx);
+        });
+        self.dialogo = Some(Dialogo::Renombrar { ruta, entrada, error: None });
+    }
+
+    fn renombrar(&mut self, ruta: PathBuf, entrada: Entity<InputState>, cx: &App) -> Desenlace {
+        let nuevo = entrada.read(cx).value().to_string();
+        match acciones::renombrar(&ruta, &nuevo) {
+            Ok(destino) => Desenlace::Aviso(format!("Renombrado a «{}»", nombre_de(&destino))),
+            Err(error) => {
+                // Se queda abierto para corregir el nombre.
+                self.dialogo = Some(Dialogo::Renombrar { ruta, entrada, error: Some(error) });
+                Desenlace::Nada
+            }
         }
     }
 
@@ -231,25 +238,12 @@ pub trait ConOperaciones: 'static + Sized {
             }
             return true;
         }
-        if let Some(menu) = self.operaciones().menu.as_mut() {
-            match golpe.key.as_str() {
-                "up" => menu.marcada = menu.marcada.saturating_sub(1),
-                "down" => menu.marcada = (menu.marcada + 1).min(MENU.len() - 1),
-                "enter" => {
-                    let accion = MENU[menu.marcada].0;
-                    self.ejecutar(accion, window, cx);
-                }
-                _ => self.cancelar(window, cx),
-            }
-            cx.notify();
+        if self.operaciones().menu.is_some() {
+            self.tecla_del_menu(golpe.key.as_str(), window, cx);
             return true;
         }
         if golpe.key == "f10" && golpe.modifiers.shift {
-            if self.ruta_de_fila(None).is_some() {
-                let donde = self.donde_menu_de_teclado(window);
-                let fila = self.fila_elegida();
-                self.abrir_menu(fila, donde, window, cx);
-            }
+            self.menu_desde_el_teclado(window, cx);
             return true;
         }
         let Some(accion) = accion_de_tecla(golpe, self.entrada().read(cx)) else { return false };
@@ -258,6 +252,30 @@ pub trait ConOperaciones: 'static + Sized {
         }
         self.ejecutar(accion, window, cx);
         true
+    }
+
+    /// Flechas, Enter y cualquier otra tecla (cierra) con el menú abierto.
+    fn tecla_del_menu(&mut self, tecla: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.operaciones().menu.as_mut() else { return };
+        match tecla {
+            "up" => menu.marcada = menu.marcada.saturating_sub(1),
+            "down" => menu.marcada = (menu.marcada + 1).min(MENU.len() - 1),
+            "enter" => {
+                let accion = MENU[menu.marcada].0;
+                self.ejecutar(accion, window, cx);
+            }
+            _ => self.cancelar(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Shift+F10: el menú de la fila elegida, sin ratón.
+    fn menu_desde_el_teclado(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ruta_de_fila(None).is_some() {
+            let donde = self.donde_menu_de_teclado(window);
+            let fila = self.fila_elegida();
+            self.abrir_menu(fila, donde, window, cx);
+        }
     }
 
     fn fila_elegida(&self) -> usize;

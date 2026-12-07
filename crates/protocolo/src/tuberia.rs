@@ -21,6 +21,9 @@ use windows_sys::Win32::System::Pipes::{
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
 };
 
+use windows_sys::Win32::System::Pipes::GetNamedPipeClientSessionId;
+use windows_sys::Win32::System::RemoteDesktop::WTSGetActiveConsoleSessionId;
+
 use crate::seguridad::{DescriptorSeguridad, es_del_sistema};
 
 /// OW (quien la creó: el servicio), SY y BA: todo. AU (usuarios con
@@ -96,6 +99,20 @@ fn esperar_cliente(instancia: &OwnedHandle) -> io::Result<()> {
         return Ok(());
     }
     Err(error)
+}
+
+/// ¿Quien se conectó está sentado frente al equipo (la sesión de la
+/// consola)? Solo así puede cambiar lo que indexa el servicio: otro usuario
+/// conectado por escritorio remoto, o un programa en otra sesión, no.
+pub fn es_de_la_consola(conexion: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    let mut sesion = 0u32;
+    // SAFETY: el handle es una instancia de tubería abierta mientras dure el
+    // préstamo de `conexion`; `sesion` vive durante la llamada.
+    let ok = unsafe { GetNamedPipeClientSessionId(conexion.as_raw_handle(), &mut sesion) };
+    // SAFETY: no recibe nada; devuelve un número.
+    let consola = unsafe { WTSGetActiveConsoleSessionId() };
+    ok != 0 && consola != u32::MAX && sesion == consola
 }
 
 /// El lado del cliente. Con `solo_del_sistema`, rechaza una tubería que no

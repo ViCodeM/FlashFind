@@ -14,4 +14,4 @@ flashfind-protocolo.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 flashfind-fuente-ntfs.workspace = true
-windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
+windows-sys = { workspace = true, features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Storage_FileSystem", "Win32_System_Ioctl", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }

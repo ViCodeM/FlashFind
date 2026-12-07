@@ -23,6 +23,8 @@ pub(super) struct Volumen {
     pub por_clave: Vec<IdEntrada>,
     /// Lo que cambió desde la base: `None` es que se borró.
     pub cambios: FxHashMap<u64, Option<Registro>>,
+    /// La unidad se desconectó: no entra al índice ni se guarda.
+    pub fuera: bool,
 }
 
 #[derive(Clone)]
@@ -83,6 +85,7 @@ impl Volumen {
             raiz_en_base: None,
             por_clave: Vec::new(),
             cambios: FxHashMap::default(),
+            fuera: false,
         }
     }
 

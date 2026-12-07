@@ -1,6 +1,7 @@
 //! Reparte lo que pasa en el indexador a todas las conexiones de avisos, en
 //! el momento en que pasa. Nadie pregunta cada X segundos.
 
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
@@ -11,6 +12,8 @@ use flashfind_protocolo::Aviso;
 pub struct Repartidor {
     suscritos: Mutex<Vec<Sender<Aviso>>>,
     hay_nuevo: Condvar,
+    /// Última vez que el índice quedó al día, en segundos desde 1970 (UTC).
+    actualizado: AtomicI64,
 }
 
 impl Repartidor {
@@ -24,7 +27,20 @@ impl Repartidor {
 
     /// Manda el aviso a todos y olvida a los que ya se fueron.
     pub fn repartir(&self, aviso: &Aviso) {
+        if matches!(aviso, Aviso::IndiceAlDia { .. }) {
+            self.marcar_al_dia();
+        }
         self.lista().retain(|suscrito| suscrito.send(aviso.clone()).is_ok());
+    }
+
+    /// El índice está al día desde ahora.
+    pub fn marcar_al_dia(&self) {
+        self.actualizado.store(chrono::Utc::now().timestamp(), Ordering::Relaxed);
+    }
+
+    /// Cuándo quedó al día por última vez (0 si aún no).
+    pub fn actualizado(&self) -> i64 {
+        self.actualizado.load(Ordering::Relaxed)
     }
 
     fn lista(&self) -> MutexGuard<'_, Vec<Sender<Aviso>>> {
@@ -91,6 +107,7 @@ mod pruebas {
         drop(repartidor.suscribir());
         repartidor.repartir(&Aviso::IndiceAlDia { entradas: 1 });
         assert_eq!(repartidor.lista().len(), 1);
+        assert!(repartidor.actualizado() > 0, "quedó la hora del último cambio");
         assert_eq!(sigue.try_recv().unwrap(), Aviso::IndiceAlDia { entradas: 1 });
     }
 

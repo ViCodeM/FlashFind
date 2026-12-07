@@ -46,7 +46,7 @@ impl ConstructorIndice {
     }
 
     pub fn finalizar(self) -> Base {
-        armar(&self, &self.padres, &self.raices, self.separador)
+        armar(&self, &self.padres, &self.raices, self.separador, &Default::default())
     }
 }
 

@@ -71,14 +71,16 @@ impl CambioDeAtajo {
         cambio
     }
 
-    pub fn cual(&self) -> Cual {
-        self.cual
-    }
-
-    /// La trae al frente si ya estaba abierta.
-    pub fn al_frente(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Si está abierta para `cual`, la trae al frente; si es la del otro
+    /// atajo, la cierra. Dice si la trajo.
+    pub fn traer_si_es(&mut self, cual: Cual, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.cual != cual {
+            window.remove_window();
+            return false;
+        }
         window.activate_window();
         window.focus(&self.foco, cx);
+        true
     }
 
     /// Si la que se pulsó está libre. Si ya se pulsó otra, no cuenta.
@@ -160,12 +162,7 @@ impl Render for CambioDeAtajo {
             .text_color(tema.texto)
             .font_family("Segoe UI")
             .text_size(px(14.))
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Atajo de {}", self.cual.nombre())),
-            )
+            .child(titulo(self.cual))
             .child(fila_actual(actual, tema))
             .child(self.caja(tema))
             .child(self.debajo(tema))
@@ -204,20 +201,18 @@ impl CambioDeAtajo {
 
     fn botones(&self, tema: Tema, cx: &mut Context<Self>) -> Div {
         let fabrica = self.cual.de_fabrica();
+        let volver = enlace("de-fabrica", format!("Volver a {fabrica}"), tema)
+            .on_click(cx.listener(|c, _, _, cx| c.de_fabrica(cx)));
+        let cancelar = boton("cancelar", "Cancelar", tema.fondo, tema.borde, tema.texto)
+            .hover(|b| b.bg(tema.seleccion))
+            .on_click(cx.listener(|_, _, window, _| window.remove_window()));
         div()
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                enlace("de-fabrica", format!("Volver a {fabrica}"), tema)
-                    .on_click(cx.listener(|c, _, _, cx| c.de_fabrica(cx))),
-            )
+            .child(volver)
             .child(div().flex_1())
-            .child(
-                boton("cancelar", "Cancelar", tema.fondo, tema.borde, tema.texto)
-                    .hover(|b| b.bg(tema.seleccion))
-                    .on_click(cx.listener(|_, _, window, _| window.remove_window())),
-            )
+            .child(cancelar)
             .child(self.boton_guardar(tema, cx))
     }
 }
@@ -231,6 +226,10 @@ impl CambioDeAtajo {
             .when(!listo, |b| b.opacity(0.5).cursor_default())
             .on_click(cx.listener(|c, _, _, cx| c.guardar(cx)))
     }
+}
+
+fn titulo(cual: Cual) -> Div {
+    div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("Atajo de {}", cual.nombre()))
 }
 
 fn fila_actual(actual: gpui_kit::AnyElement, tema: Tema) -> Div {

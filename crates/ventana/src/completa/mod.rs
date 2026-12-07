@@ -4,6 +4,7 @@
 //! dibuja está en `dibujo`.
 
 mod dibujo;
+mod lugar;
 
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use flashfind_protocolo::{Orden, Respuesta};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext, Bounds, Context, Entity, KeyDownEvent, RenderImage, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowKind, WindowOptions, px, size,
+    WindowBounds, WindowKind, WindowOptions, WindowVisibility, px, size,
 };
 
 use crate::busqueda::buscador::Buscador;
@@ -43,19 +44,20 @@ pub struct Completa {
     /// El panel de «Filtros».
     pub(crate) filtros: PanelDeFiltros,
     nativa: Option<Nativa>,
+    /// Cómo la dejó el usuario (sin contar minimizada): se guarda al cerrar.
+    lugar: lugar::LugarCompleta,
     _avisos: Vec<Subscription>,
 }
 
-/// Ventana normal con su título, centrada en la pantalla principal (o
-/// maximizada, si se abrió con su atajo).
+/// Ventana normal con su título, donde y como la dejó el usuario (también
+/// maximizada); la primera vez, centrada. Con su atajo, siempre maximizada.
 pub fn opciones(maximizada: bool, cx: &gpui_kit::App) -> WindowOptions {
-    let limites = Bounds::centered(None, size(px(1100.), px(700.)), cx);
+    let limites = lugar::LugarCompleta::leer(cx).map(|l| l.limites(maximizada)).unwrap_or_else(|| {
+        let centrada = Bounds::centered(None, size(px(1100.), px(700.)), cx);
+        if maximizada { WindowBounds::Maximized(centrada) } else { WindowBounds::Windowed(centrada) }
+    });
     WindowOptions {
-        window_bounds: Some(if maximizada {
-            WindowBounds::Maximized(limites)
-        } else {
-            WindowBounds::Windowed(limites)
-        }),
+        window_bounds: Some(limites),
         titlebar: Some(TitlebarOptions { title: Some("FlashFind".into()), ..Default::default() }),
         kind: WindowKind::Normal,
         window_min_size: Some(size(px(640.), px(360.))),
@@ -73,22 +75,9 @@ impl Completa {
         cx: &mut Context<Self>,
     ) -> Self {
         let entrada = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar archivos y carpetas"));
-        let avisos = vec![
-            crate::sistema::recorte::vigilar(window, cx),
-            cx.subscribe_in(&entrada, window, |completa, _, evento: &InputEvent, window, cx| {
-                if matches!(evento, InputEvent::Change) {
-                    completa.al_escribir(window, cx);
-                }
-            }),
-            cx.observe_window_appearance(window, |completa, window, cx| completa.tema = tema::seguir(window, cx)),
-            cx.observe(&compartido, |_, _, cx| cx.notify()),
-            cx.subscribe(&compartido, |completa, _, _: &IndiceAlDia, _| completa.buscador.repetir()),
-            cx.subscribe_in(&compartido, window, |completa, _, _: &AjustesCambiados, window, cx| {
-                completa.tema = tema::seguir(window, cx);
-                cx.notify();
-            }),
-        ];
+        let avisos = Self::escuchar(&entrada, &compartido, window, cx);
         let buscador = Buscador::nuevo(trabajador);
+        Self::guardar_al_cerrar(window, cx);
         let mut completa = Self {
             entrada,
             buscador,
@@ -99,6 +88,7 @@ impl Completa {
             operaciones: Operaciones::default(),
             filtros: PanelDeFiltros::default(),
             nativa: Nativa::de(window),
+            lugar: lugar::LugarCompleta::de(window.window_bounds()),
             _avisos: avisos,
         };
         if crate::prueba::filtros() {
@@ -106,6 +96,53 @@ impl Completa {
                 PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes(), ..Default::default() };
         }
         completa
+    }
+
+    fn escuchar(
+        entrada: &Entity<InputState>,
+        compartido: &Entity<Compartido>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        vec![
+            crate::sistema::recorte::vigilar(window, cx),
+            cx.subscribe_in(entrada, window, |completa, _, evento: &InputEvent, window, cx| {
+                completa.al_cambiar_la_entrada(evento, window, cx)
+            }),
+            cx.observe_window_appearance(window, |completa, window, cx| completa.tema = tema::seguir(window, cx)),
+            cx.observe_window_bounds(window, |completa, window, _| completa.recordar_lugar(window)),
+            cx.observe(compartido, |_, _, cx| cx.notify()),
+            cx.subscribe(compartido, |completa, _, _: &IndiceAlDia, _| completa.buscador.repetir()),
+            cx.subscribe_in(compartido, window, |completa, _, _: &AjustesCambiados, window, cx| {
+                completa.tema = tema::seguir(window, cx);
+                cx.notify();
+            }),
+        ]
+    }
+
+    /// Al cerrarla queda guardado cómo estaba, para abrirla igual la próxima vez.
+    fn guardar_al_cerrar(window: &mut Window, cx: &mut Context<Self>) {
+        let completa = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            let _ = completa.update(cx, |c, _| {
+                c.recordar_lugar(window);
+                c.lugar.guardar();
+            });
+            true
+        });
+    }
+
+    /// Minimizada no cuenta: al volver a abrirla se quiere como estaba antes.
+    fn recordar_lugar(&mut self, window: &Window) {
+        if window.visibility() == WindowVisibility::Visible {
+            self.lugar = lugar::LugarCompleta::de(window.window_bounds());
+        }
+    }
+
+    fn al_cambiar_la_entrada(&mut self, evento: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(evento, InputEvent::Change) {
+            self.al_escribir(window, cx);
+        }
     }
 
     /// La trae al frente (maximizada, si se pide) y, si llega algo, lo

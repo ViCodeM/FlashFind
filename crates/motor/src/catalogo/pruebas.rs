@@ -177,3 +177,71 @@ fn borrar_y_volver_a_crear_cuenta_una_vez() {
     assert_eq!(c.claves(v).filter(|&k| k == 40).count(), 1);
     assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt", r"C:\Dev", r"C:\Dev\src", r"C:\Dev\src\main.rs"]);
 }
+
+fn todas(indice: &Indice) -> Vec<String> {
+    indice.ids().map(|id| indice.ruta_completa(id)).collect()
+}
+
+#[test]
+fn lo_excluido_no_entra_ni_al_armar_ni_en_la_capa() {
+    let (mut c, v) = catalogo();
+    c.excluir(&[r"c:\DEV\src\".to_string()]);
+    assert_eq!(rutas(&c.armar()), ["C:", r"C:\a.txt", r"C:\Dev"]);
+    // Lo que se crea dentro (y la carpeta misma, si cambia su fecha) tampoco se ve.
+    c.aplicar(v, e(50, 20, "nuevo.rs", false, 1));
+    c.aplicar(v, e(20, 10, "src", true, 0));
+    c.aplicar(v, e(60, 10, "otro.txt", false, 1));
+    assert_eq!(todas(&c.actualizar()), ["C:", r"C:\a.txt", r"C:\Dev", r"C:\Dev\otro.txt"]);
+}
+
+#[test]
+fn sin_excluidas_se_ve_todo_incluido_windows() {
+    let mut c = Catalogo::nuevo('\\');
+    let v = c.abrir_volumen("C:", 5);
+    c.aplicar(v, e(10, 5, "Windows", true, 0));
+    c.aplicar(v, e(11, 10, "notepad.exe", false, 1));
+    assert_eq!(rutas(&c.armar()), ["C:", r"C:\Windows", r"C:\Windows\notepad.exe"]);
+}
+
+/// C: con lo de siempre y una USB E: con un archivo.
+fn con_usb() -> (Catalogo, VolumenId, VolumenId) {
+    let (mut c, v) = catalogo();
+    let usb = c.abrir_volumen("E:", 5);
+    c.aplicar(usb, e(80, 5, "fotos.jpg", false, 9));
+    (c, v, usb)
+}
+
+#[test]
+fn una_unidad_quitada_sale_y_las_demas_quedan_igual() {
+    let (mut c, v, usb) = con_usb();
+    c.armar();
+    c.quitar(usb);
+    c.aplicar(usb, e(81, 5, "tarde.jpg", false, 1));
+    assert_eq!(todas(&c.actualizar()), ["C:", r"C:\a.txt", r"C:\Dev", r"C:\Dev\src", r"C:\Dev\src\main.rs"]);
+    // La capa sigue sirviendo para C: después de quitar E:.
+    c.aplicar(v, e(90, 5, "b.txt", false, 1));
+    assert!(todas(&c.actualizar()).contains(&r"C:\b.txt".to_string()));
+    assert_eq!(c.volumen_de("e:"), Some(usb));
+}
+
+#[test]
+fn una_unidad_que_vuelve_ocupa_su_lugar() {
+    let (mut c, _, usb) = con_usb();
+    c.armar();
+    c.quitar(usb);
+    c.armar();
+    let mut otra = Catalogo::nuevo('\\');
+    let w = otra.abrir_volumen("E:", 5);
+    otra.aplicar(w, e(82, 5, "nueva.txt", false, 1));
+    c.reemplazar(usb, Lectura(otra.volumenes.remove(w)));
+    assert!(todas(&c.armar()).ends_with(&["E:".to_string(), r"E:\nueva.txt".to_string()]));
+}
+
+#[test]
+fn una_unidad_quitada_no_se_guarda() {
+    let (mut c, _, usb) = con_usb();
+    c.quitar(usb);
+    let leido = Catalogo::leer_guardado(&mut guardado(&c).as_slice()).unwrap();
+    assert_eq!(leido.volumenes.len(), 1);
+    assert_eq!(leido.volumenes[0].raiz(), "C:");
+}

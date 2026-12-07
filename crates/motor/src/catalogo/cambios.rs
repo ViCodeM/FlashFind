@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 
 use super::VolumenId;
 use super::volumen::{NO_EN_BASE, Vista, Volumen};
+use crate::excluidas::Excluidas;
 use crate::indice::{Base, ConstructorCapa, Entradas, IdEntrada, Indice, RutaEnCapa};
 
 /// Ninguna ruta real es tan honda: subir más que esto es un ciclo.
@@ -24,12 +25,18 @@ pub(super) struct Tocado {
     pub subarbol: bool,
 }
 
-pub(super) fn armar_capa(base: Arc<Base>, volumenes: &[Volumen], tocados: &mut Vec<Tocado>, separador: char) -> Indice {
+pub(super) fn armar_capa(
+    base: Arc<Base>,
+    volumenes: &[Volumen],
+    tocados: &mut Vec<Tocado>,
+    excluidas: &Excluidas,
+) -> Indice {
     compactar(tocados);
     let mut armador = Armador {
         base: &base,
         volumenes,
-        capa: ConstructorCapa::nuevo(base.len(), separador),
+        excluidas,
+        capa: ConstructorCapa::nuevo(base.len(), base.separador()),
         carpetas: FxHashMap::default(),
         ruta: String::new(),
     };
@@ -52,6 +59,7 @@ fn compactar(tocados: &mut Vec<Tocado>) {
 struct Armador<'a> {
     base: &'a Base,
     volumenes: &'a [Volumen],
+    excluidas: &'a Excluidas,
     capa: ConstructorCapa,
     /// Carpetas ya resueltas: dónde quedó su ruta, o `None` si no llega a la raíz.
     carpetas: FxHashMap<(VolumenId, u64), Option<RutaEnCapa>>,
@@ -98,6 +106,9 @@ impl<'a> Armador<'a> {
             return;
         }
         let Some(carpeta) = self.carpeta(volumen, r.padre) else { return };
+        if self.excluida(carpeta, r.nombre) {
+            return;
+        }
         // El total de una carpeta se recalcula al rearmar la base; mientras,
         // se queda con el que tenía.
         let tamano = match (r.es_carpeta, r.id_base) {
@@ -106,6 +117,15 @@ impl<'a> Armador<'a> {
             (true, id) => self.base.tamano[id as usize],
         };
         self.capa.agregar(r.nombre, carpeta, r.es_carpeta, tamano, r.modificado);
+    }
+
+    /// Lo que se creó o cambió dentro de una carpeta excluida no se muestra.
+    fn excluida(&mut self, carpeta: RutaEnCapa, nombre: &str) -> bool {
+        if self.excluidas.is_empty() {
+            return false;
+        }
+        self.capa.escribir_ruta(carpeta, nombre, &mut self.ruta);
+        self.excluidas.tapa(&self.ruta)
     }
 
     /// La ruta de la carpeta `clave`: sube hasta algo conocido (la raíz, una

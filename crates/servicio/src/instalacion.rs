@@ -48,6 +48,16 @@ pub fn instalar() -> Resultado {
     Ok(format!("Servicio {NOMBRE} instalado y corriendo desde {}", programa.display()))
 }
 
+/// Lo detiene (espera a que pare) y lo arranca otra vez.
+pub fn reiniciar() -> Resultado {
+    let gestor = gestor(ServiceManagerAccess::CONNECT)?;
+    let acceso = ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::START;
+    let servicio = gestor.open_service(NOMBRE, acceso).map_err(|e| format!("El servicio no está instalado: {e}"))?;
+    detener_y_esperar(&servicio)?;
+    servicio.start::<&str>(&[]).map_err(|e| format!("Se detuvo pero no arrancó: {e}"))?;
+    Ok(format!("Servicio {NOMBRE} reiniciado"))
+}
+
 /// Qué se borra al desinstalar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alcance {

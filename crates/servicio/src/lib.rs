@@ -1,9 +1,13 @@
 //! El servicio de FlashFind: indexa con permisos de administrador y contesta
 //! por una tubería local a la ventana y a la CLI, que corren sin permisos.
 
+pub mod administracion;
+pub mod ajustes;
 pub mod atencion;
 pub mod avisos;
+pub mod en_vivo;
 pub mod registro;
+pub mod reinicio;
 #[cfg(windows)]
 pub mod servidor;
 #[cfg(windows)]

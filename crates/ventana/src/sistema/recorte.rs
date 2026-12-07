@@ -29,14 +29,17 @@ pub fn vigilar<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Subscrip
         }
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(ESPERA).await;
-            cx.update(|cx| {
-                if cx.global::<Turno>().0 == turno && cx.active_window().is_none() {
-                    sistema::recortar();
-                }
-            });
+            cx.update(|cx| recortar_si_sigue(turno, cx));
         })
         .detach();
     })
+}
+
+/// Solo si nada ganó el foco mientras tanto (ni otra ventana de FlashFind).
+fn recortar_si_sigue(turno: u64, cx: &mut App) {
+    if cx.global::<Turno>().0 == turno && cx.active_window().is_none() {
+        sistema::recortar();
+    }
 }
 
 fn siguiente_turno(cx: &mut App) -> u64 {

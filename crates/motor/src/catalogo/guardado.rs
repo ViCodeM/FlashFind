@@ -35,8 +35,9 @@ pub(super) fn escribir(
     w.write_all(MAGIA)?;
     w.write_all(&[VERSION])?;
     w.write_all(&u32::from(separador).to_le_bytes())?;
-    w.write_all(&(volumenes.len() as u32).to_le_bytes())?;
-    for volumen in volumenes {
+    let conectados = || volumenes.iter().filter(|v| !v.fuera);
+    w.write_all(&(conectados().count() as u32).to_le_bytes())?;
+    for volumen in conectados() {
         escribir_volumen(base, volumen, &mut w)?;
     }
     let suma = w.suma.0;

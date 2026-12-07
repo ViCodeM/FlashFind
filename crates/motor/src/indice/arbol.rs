@@ -5,7 +5,8 @@
 use rayon::prelude::*;
 
 use super::{Base, HUERFANA, SIN_PADRE};
-use crate::minusculas::comparar_nombres;
+use crate::excluidas::Excluidas;
+use crate::minusculas::{comparar_nombres, en_minusculas};
 use crate::texto_en_bloque::TextoEnBloque;
 
 /// Las entradas que van a la base, vistas por posición (`0..cuantas`). Se
@@ -22,10 +23,17 @@ pub(crate) trait Crudas: Sync {
 }
 
 /// `padres[i]` es la posición del padre de `i` ([`SIN_PADRE`] en las raíces,
-/// [`HUERFANA`] si no se sabe); `raices` va en orden de volumen.
-pub(crate) fn armar(crudas: &impl Crudas, padres: &[u32], raices: &[u32], separador: char) -> Base {
+/// [`HUERFANA`] si no se sabe); `raices` va en orden de volumen. Lo que
+/// cuelga de una carpeta `excluida` no entra.
+pub(crate) fn armar(
+    crudas: &impl Crudas,
+    padres: &[u32],
+    raices: &[u32],
+    separador: char,
+    excluidas: &Excluidas,
+) -> Base {
     let por_nombre = ordenar_por_nombre(crudas);
-    let preorden = recorrer_preorden(padres, &por_nombre);
+    let preorden = recorrer_preorden(crudas, padres, &por_nombre, excluidas);
 
     let mut rango_crudo = vec![0u32; padres.len()];
     for (rango, &id) in por_nombre.iter().enumerate() {
@@ -46,40 +54,80 @@ fn ordenar_por_nombre(crudas: &impl Crudas) -> Vec<u32> {
 }
 
 /// Ids crudos en preorden, con raíces e hijos en orden de nombre. Lo que no
-/// cuelga de una raíz (huérfanas, ciclos de un disco dañado) no aparece.
-fn recorrer_preorden(padres: &[u32], por_nombre: &[u32]) -> Vec<u32> {
-    let n = padres.len();
-    let mut inicio_hijos = vec![0u32; n + 1];
-    for &p in padres.iter().filter(|&&p| p < HUERFANA) {
-        inicio_hijos[p as usize + 1] += 1;
-    }
-    for i in 0..n {
-        inicio_hijos[i + 1] += inicio_hijos[i];
-    }
+/// cuelga de una raíz (huérfanas, ciclos de un disco dañado) no aparece, ni
+/// lo excluido.
+fn recorrer_preorden(crudas: &impl Crudas, padres: &[u32], por_nombre: &[u32], excluidas: &Excluidas) -> Vec<u32> {
+    let Hijos { inicio, hijos, raices } = Hijos::de(padres, por_nombre);
+    let hijos_de = |id: u32| &hijos[inicio[id as usize] as usize..inicio[id as usize + 1] as usize];
+    let fuera = ubicar_excluidas(crudas, &raices, hijos_de, excluidas);
 
-    let mut siguiente = inicio_hijos.clone();
-    let mut hijos = vec![0u32; inicio_hijos[n] as usize];
-    let mut raices = Vec::new();
-    for &id in por_nombre {
-        match padres[id as usize] {
-            SIN_PADRE => raices.push(id),
-            HUERFANA => {}
-            p => {
+    let mut orden = Vec::with_capacity(padres.len());
+    let mut pila: Vec<u32> = raices.into_iter().rev().collect();
+    while let Some(id) = pila.pop() {
+        if fuera.contains(&id) {
+            continue;
+        }
+        orden.push(id);
+        pila.extend(hijos_de(id).iter().rev());
+    }
+    orden
+}
+
+/// Los hijos de cada id, juntos y en orden de nombre: los de `id` están en
+/// `hijos[inicio[id]..inicio[id + 1]]`.
+struct Hijos {
+    inicio: Vec<u32>,
+    hijos: Vec<u32>,
+    raices: Vec<u32>,
+}
+
+impl Hijos {
+    fn de(padres: &[u32], por_nombre: &[u32]) -> Self {
+        let n = padres.len();
+        let mut inicio = vec![0u32; n + 1];
+        for &p in padres.iter().filter(|&&p| p < HUERFANA) {
+            inicio[p as usize + 1] += 1;
+        }
+        for i in 0..n {
+            inicio[i + 1] += inicio[i];
+        }
+        let mut siguiente = inicio.clone();
+        let mut hijos = vec![0u32; inicio[n] as usize];
+        let mut raices = Vec::new();
+        for &id in por_nombre {
+            let p = padres[id as usize];
+            if p == SIN_PADRE {
+                raices.push(id);
+            } else if p != HUERFANA {
                 hijos[siguiente[p as usize] as usize] = id;
                 siguiente[p as usize] += 1;
             }
         }
+        Self { inicio, hijos, raices }
     }
-    drop(siguiente);
+}
 
-    let mut orden = Vec::with_capacity(n);
-    let mut pila: Vec<u32> = raices.into_iter().rev().collect();
-    while let Some(id) = pila.pop() {
-        orden.push(id);
-        let (a, b) = (inicio_hijos[id as usize] as usize, inicio_hijos[id as usize + 1] as usize);
-        pila.extend(hijos[a..b].iter().rev());
+/// Los ids de las carpetas excluidas que existen: se baja desde la raíz de
+/// cada volumen, nombre por nombre, sin importar mayúsculas.
+fn ubicar_excluidas<'h>(
+    crudas: &impl Crudas,
+    raices: &[u32],
+    hijos_de: impl Fn(u32) -> &'h [u32],
+    excluidas: &Excluidas,
+) -> Vec<u32> {
+    if excluidas.is_empty() {
+        return Vec::new();
     }
-    orden
+    let mut fuera = Vec::new();
+    for &raiz in raices {
+        for partes in excluidas.bajo(crudas.nombre(raiz)) {
+            let bajar = |actual: Option<u32>, parte: &&str| {
+                actual.and_then(|a| hijos_de(a).iter().copied().find(|&h| en_minusculas(crudas.nombre(h)) == *parte))
+            };
+            fuera.extend(partes.iter().fold(Some(raiz), bajar));
+        }
+    }
+    fuera
 }
 
 fn copiar_en_preorden(

@@ -28,11 +28,12 @@ pub enum Arranque {
 /// Lo que una copia le puede pedir a la que ya está.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pedido {
-    Mostrar,
+    /// Abrir la ventana completa (el programa se abrió desde su icono).
+    AbrirCompleta,
     Salir,
 }
 
-const PEDIDOS: [Pedido; 2] = [Pedido::Mostrar, Pedido::Salir];
+const PEDIDOS: [Pedido; 2] = [Pedido::AbrirCompleta, Pedido::Salir];
 
 /// Mientras exista, esta copia es la única.
 pub struct Unica {
@@ -183,7 +184,7 @@ mod pruebas {
         let Arranque::Primera(unica) = tomar(&n).unwrap() else { panic!("debía ser la primera") };
         let (enviar, recibir) = mpsc::channel();
         unica.escuchar(move |pedido| enviar.send(pedido).unwrap());
-        for pedido in [Pedido::Mostrar, Pedido::Salir, Pedido::Mostrar] {
+        for pedido in [Pedido::AbrirCompleta, Pedido::Salir, Pedido::AbrirCompleta] {
             assert!(pedir(&n, pedido));
             assert_eq!(recibir.recv_timeout(Duration::from_secs(5)), Ok(pedido));
         }
@@ -210,7 +211,7 @@ mod pruebas {
 
     #[test]
     fn sin_primera_no_hay_a_quien_pedir() {
-        assert!(!pedir(&nombre("nadie"), Pedido::Mostrar));
+        assert!(!pedir(&nombre("nadie"), Pedido::AbrirCompleta));
         assert!(!pedir(&nombre("nadie"), Pedido::Salir));
     }
 }

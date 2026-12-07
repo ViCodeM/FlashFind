@@ -143,6 +143,12 @@ impl ConstructorCapa {
     }
 
     /// La carpeta `nombre` dentro de otra que ya está en la capa.
+    /// Deja en `destino` la ruta de `nombre` dentro de la carpeta `carpeta`.
+    pub fn escribir_ruta(&self, carpeta: RutaEnCapa, nombre: &str, destino: &mut String) {
+        destino.clear();
+        unir_ruta(self.capa.rutas.obtener(carpeta.0), nombre, self.capa.separador, destino);
+    }
+
     pub fn ruta_dentro(&mut self, padre: RutaEnCapa, nombre: &str) -> RutaEnCapa {
         let mut ruta = std::mem::take(&mut self.ruta);
         ruta.clear();

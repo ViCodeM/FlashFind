@@ -58,33 +58,9 @@ pub fn etiquetas<V: ConFiltros>(v: &V, cx: &mut Context<V>) -> Option<Div> {
     }
     let mas_de_una = etiquetas.len() > 1;
     let pastillas = etiquetas.into_iter().enumerate().map(|(i, (grupo, texto))| {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .h(px(26.))
-            .pl(px(10.))
-            .pr(px(4.))
-            .rounded(px(5.))
-            .border_1()
-            .border_color(tema.borde)
-            .bg(tema.fondo)
-            .text_size(px(12.))
-            .child(texto)
-            .child(
-                div()
-                    .id(("quitar-filtro", i))
-                    .size(px(18.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.))
-                    .text_color(tema.tenue)
-                    .cursor_pointer()
-                    .hover(|x| x.bg(tema.seleccion).text_color(tema.texto))
-                    .child(Icon::new(Lucide::X).size(px(12.)))
-                    .on_click(cx.listener(move |c, _, window, cx| c.filtrar(|f| f.quitar(grupo), window, cx))),
-            )
+        let quitar = quitar_uno(i, tema)
+            .on_click(cx.listener(move |c, _, window, cx| c.filtrar(|f| f.quitar(grupo), window, cx)));
+        etiqueta(texto, tema).child(quitar)
     });
     Some(
         div()
@@ -96,6 +72,37 @@ pub fn etiquetas<V: ConFiltros>(v: &V, cx: &mut Context<V>) -> Option<Div> {
             .children(pastillas)
             .when(mas_de_una, |fila| fila.child(quitar_todos(tema, cx))),
     )
+}
+
+/// Una etiqueta: el filtro puesto; su × la pone quien la usa.
+fn etiqueta(texto: impl IntoElement, tema: Tema) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .h(px(26.))
+        .pl(px(10.))
+        .pr(px(4.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(tema.borde)
+        .bg(tema.fondo)
+        .text_size(px(12.))
+        .child(texto)
+}
+
+fn quitar_uno(i: usize, tema: Tema) -> Stateful<Div> {
+    div()
+        .id(("quitar-filtro", i))
+        .size(px(18.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .text_color(tema.tenue)
+        .cursor_pointer()
+        .hover(|x| x.bg(tema.seleccion).text_color(tema.texto))
+        .child(Icon::new(Lucide::X).size(px(12.)))
 }
 
 fn quitar_todos<V: ConFiltros>(tema: Tema, cx: &mut Context<V>) -> impl IntoElement {
@@ -170,24 +177,7 @@ fn grupo<V: ConFiltros, T: Copy + PartialEq + 'static>(
     let pastillas = opciones.iter().enumerate().map(|(i, (valor, nombre))| {
         let prendida = actual == Some(*valor);
         let nuevo = if prendida { None } else { Some(*valor) };
-        div()
-            .id(SharedString::from(format!("filtro-{clave}-{i}")))
-            .h(px(28.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .rounded(px(5.))
-            .border_1()
-            .text_size(px(13.))
-            .cursor_pointer()
-            .map(|b| {
-                if prendida {
-                    b.border_color(tema.acento).bg(tema.acento_fondo).text_color(tema.acento)
-                } else {
-                    b.border_color(tema.borde).text_color(tema.texto).hover(|b| b.bg(tema.seleccion))
-                }
-            })
-            .child(nombre.clone())
+        pastilla(format!("filtro-{clave}-{i}"), nombre.clone(), prendida, tema)
             .on_click(cx.listener(move |c, _, window, cx| c.filtrar(move |f| poner(f, nuevo), window, cx)))
     });
     div()
@@ -197,6 +187,28 @@ fn grupo<V: ConFiltros, T: Copy + PartialEq + 'static>(
         .child(div().text_size(px(12.)).text_color(tema.tenue).child(titulo))
         .child(div().flex().flex_wrap().gap(px(6.)).children(pastillas))
         .into_any_element()
+}
+
+/// Una opción del panel: prendida, con el acento.
+fn pastilla(id: String, nombre: SharedString, prendida: bool, tema: Tema) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(id))
+        .h(px(28.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .rounded(px(5.))
+        .border_1()
+        .text_size(px(13.))
+        .cursor_pointer()
+        .map(|b| {
+            if prendida {
+                b.border_color(tema.acento).bg(tema.acento_fondo).text_color(tema.acento)
+            } else {
+                b.border_color(tema.borde).text_color(tema.texto).hover(|b| b.bg(tema.seleccion))
+            }
+        })
+        .child(nombre)
 }
 
 fn pie_del_panel<V: ConFiltros>(tema: Tema, cx: &mut Context<V>) -> impl IntoElement {

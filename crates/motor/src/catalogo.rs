@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use flashfind_dominio::{Cambio, ErrorFuente, FuenteVolumen};
 
+use crate::excluidas::Excluidas;
 use crate::indice::{Base, Capa, Indice};
 use cambios::Tocado;
 use volumen::Volumen;
@@ -38,6 +39,7 @@ pub struct Catalogo {
     /// volumen nuevo o releído no está en ella: hay que armarla entera.
     capa_vale: bool,
     tocados: Vec<Tocado>,
+    excluidas: Excluidas,
 }
 
 /// Todo lo que entregó una fuente, listo para entrar al catálogo. Se arma
@@ -81,7 +83,15 @@ impl Instantanea {
 impl Catalogo {
     /// `separador` es `\` en Windows y `/` en Linux.
     pub fn nuevo(separador: char) -> Self {
-        Self { separador, volumenes: Vec::new(), sin_guardar: 0, base: None, capa_vale: false, tocados: Vec::new() }
+        Self {
+            separador,
+            volumenes: Vec::new(),
+            sin_guardar: 0,
+            base: None,
+            capa_vale: false,
+            tocados: Vec::new(),
+            excluidas: Excluidas::default(),
+        }
     }
 
     /// Lee todo lo que entrega la fuente. No toca ningún catálogo.
@@ -107,12 +117,31 @@ impl Catalogo {
         self.volumenes[volumen] = lectura.0;
     }
 
+    /// La unidad se desconectó: lo suyo sale del índice en el próximo armado
+    /// y ya no se guarda. El número sigue siendo suyo: si vuelve, se usa
+    /// [`Catalogo::reemplazar`] con la lectura nueva.
+    pub fn quitar(&mut self, volumen: VolumenId) {
+        let viejo = &self.volumenes[volumen];
+        let vacio = Volumen { fuera: true, ..Volumen::nuevo(&viejo.raiz, viejo.clave_raiz) };
+        self.volumenes[volumen] = vacio;
+        self.sin_guardar = TODO_SIN_GUARDAR;
+        self.olvidar_capa();
+    }
+
+    /// El número de la unidad con esta raíz, esté conectada o no.
+    pub fn volumen_de(&self, raiz: &str) -> Option<VolumenId> {
+        self.volumenes.iter().position(|v| v.raiz.eq_ignore_ascii_case(raiz))
+    }
+
     /// Volumen vacío al que luego se le aplican cambios.
     pub fn abrir_volumen(&mut self, raiz: &str, clave_raiz: u64) -> VolumenId {
         self.agregar(Lectura(Volumen::nuevo(raiz, clave_raiz)))
     }
 
     pub fn aplicar(&mut self, volumen: VolumenId, cambio: Cambio) {
+        if self.volumenes[volumen].fuera {
+            return;
+        }
         self.sin_guardar = self.sin_guardar.saturating_add(1);
         let base = self.base.as_deref();
         let tocado = match cambio {
@@ -186,8 +215,9 @@ impl Catalogo {
     /// Memoria: la base nueva se arma leyendo la anterior y los cambios, sin
     /// otra copia en medio. Al terminar, los cambios quedan dentro de ella.
     pub fn armar(&mut self) -> Indice {
-        let base = Arc::new(origen::armar_base(self.base.as_deref(), &self.volumenes, self.separador));
-        for (volumen, &raiz) in self.volumenes.iter_mut().zip(&base.raiz_de_volumen) {
+        let base = Arc::new(origen::armar_base(self.base.as_deref(), &self.volumenes, self.separador, &self.excluidas));
+        let conectados = self.volumenes.iter_mut().zip(&base.raiz_de_volumen).filter(|(v, _)| !v.fuera);
+        for (volumen, &raiz) in conectados {
             volumen.quedarse_con_lo_de(&base, raiz);
         }
         self.tocados = Vec::new();
@@ -202,9 +232,15 @@ impl Catalogo {
     /// que sirva, la arma entera.
     pub fn actualizar(&mut self) -> Indice {
         match self.base.clone().filter(|_| self.capa_vale) {
-            Some(base) => cambios::armar_capa(base, &self.volumenes, &mut self.tocados, self.separador),
+            Some(base) => cambios::armar_capa(base, &self.volumenes, &mut self.tocados, &self.excluidas),
             None => self.armar(),
         }
+    }
+
+    /// Las carpetas que no deben entrar al índice. Vale desde el próximo
+    /// armado: lo que ya estaba dentro de ellas sale en ese momento.
+    pub fn excluir(&mut self, carpetas: &[String]) {
+        self.excluidas = Excluidas::nuevas(carpetas, self.separador);
     }
 
     /// Un volumen nuevo o releído no tiene sus ids en la base: hay que
