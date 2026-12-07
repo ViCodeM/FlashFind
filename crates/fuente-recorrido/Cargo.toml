@@ -11,5 +11,8 @@ flashfind-dominio.workspace = true
 rayon.workspace = true
 notify = "8"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }
+
 [dev-dependencies]
 tempfile.workspace = true

@@ -7,12 +7,13 @@ use std::time::Duration;
 
 use windows_service::service::{
     ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
+    SessionChangeReason,
 };
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult, ServiceStatusHandle};
 use windows_service::{define_windows_service, service_dispatcher};
 
 use flashfind_servicio::registro::Registro;
-use flashfind_servicio::trabajo::trabajar;
+use flashfind_servicio::trabajo::{Orden, trabajar};
 
 pub const NOMBRE: &str = "FlashFind";
 /// Lo que Windows espera, como mucho, a que el servicio quede listo: la
@@ -37,7 +38,13 @@ fn correr(registro: &Registro) -> Result<(), String> {
     let (parar, al_parar) = channel();
     let al_recibir = move |orden| match orden {
         ServiceControl::Stop | ServiceControl::Shutdown => {
-            let _ = parar.send(());
+            let _ = parar.send(Orden::Parar);
+            ServiceControlHandlerResult::NoError
+        }
+        ServiceControl::SessionChange(cambio) => {
+            if matches!(cambio.reason, SessionChangeReason::SessionLogon | SessionChangeReason::ConsoleConnect) {
+                let _ = parar.send(Orden::EntroAlguien);
+            }
             ServiceControlHandlerResult::NoError
         }
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
@@ -64,7 +71,7 @@ fn avisar(estado: &ServiceStatusHandle, cual: ServiceState, espera: Duration) ->
 
 fn estado_de(cual: ServiceState) -> ServiceStatus {
     let acepta = if cual == ServiceState::Running {
-        ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN
+        ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN | ServiceControlAccept::SESSION_CHANGE
     } else {
         ServiceControlAccept::empty()
     };

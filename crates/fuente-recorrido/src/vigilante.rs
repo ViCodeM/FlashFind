@@ -5,7 +5,6 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -14,31 +13,29 @@ use notify::event::{Event, EventKind, ModifyKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::entrada::{clave_de, entrada_de};
-use crate::recorrido::escanear;
+use crate::recorrido::{Recorrer, escanear};
 
 pub struct VigilanteRecorrido {
     raiz: PathBuf,
     // Se guarda para que siga vigilando: al soltarlo se apaga.
-    _vigia: RecommendedWatcher,
+    _vigia: Oido,
     avisos: Receiver<Llega>,
     /// Para que el corte pueda despertar a `esperar`.
     emisor: Sender<Llega>,
-    sin_acceso: Arc<AtomicUsize>,
+    recorrer: Recorrer,
 }
 
 impl VigilanteRecorrido {
     /// Empieza a escuchar de inmediato; los avisos esperan en cola hasta `esperar`.
-    pub(crate) fn iniciar(raiz: &Path, sin_acceso: Arc<AtomicUsize>) -> Result<Self, ErrorFuente> {
+    pub(crate) fn iniciar(raiz: &Path, recorrer: Recorrer) -> Result<Self, ErrorFuente> {
         let (emisor, avisos) = channel();
-        let error =
-            |e: notify::Error| ErrorFuente::io(format!("no se pudo vigilar {}", raiz.display()), io::Error::other(e));
         let del_sistema = emisor.clone();
-        let mut vigia = notify::recommended_watcher(move |aviso| {
+        let avisar = move |aviso| {
             let _ = del_sistema.send(Llega::Aviso(aviso));
-        })
-        .map_err(error)?;
-        vigia.watch(raiz, RecursiveMode::Recursive).map_err(error)?;
-        Ok(Self { raiz: raiz.to_path_buf(), _vigia: vigia, avisos, emisor, sin_acceso })
+        };
+        let vigia = Oido::iniciar(raiz, &recorrer, avisar)
+            .map_err(|e| ErrorFuente::io(format!("no se pudo vigilar {}", raiz.display()), e))?;
+        Ok(Self { raiz: raiz.to_path_buf(), _vigia: vigia, avisos, emisor, recorrer })
     }
 
     fn reflejar(&self, aviso: notify::Result<Event>, destino: &mut dyn FnMut(Cambio)) -> Result<(), ErrorFuente> {
@@ -75,7 +72,36 @@ impl VigilanteRecorrido {
     }
 
     fn subarbol(&self, ruta: PathBuf, destino: &mut dyn FnMut(Cambio)) {
-        escanear(ruta, &self.sin_acceso, &mut |entrada| destino(Cambio::Poner(entrada)));
+        // Sin hilos para leer, lo nuevo se ve con el siguiente aviso.
+        let _ = escanear(ruta, &self.recorrer, &mut |entrada| destino(Cambio::Poner(entrada)));
+    }
+}
+
+/// Quien escucha al sistema; al soltarse deja de avisar.
+#[expect(dead_code, reason = "solo se guarda para soltarlo al final")]
+enum Oido {
+    Sistema(RecommendedWatcher),
+    #[cfg(windows)]
+    Propio(crate::oido_propio::OidoPropio),
+}
+
+impl Oido {
+    fn iniciar(
+        raiz: &Path,
+        recorrer: &Recorrer,
+        avisar: impl Fn(notify::Result<Event>) + Send + 'static,
+    ) -> io::Result<Self> {
+        // Los hilos de `notify` nacen sin preparar: con preparación, hilo propio.
+        #[cfg(windows)]
+        if let Some(preparar) = &recorrer.preparar {
+            let propio = crate::oido_propio::OidoPropio::iniciar(raiz, std::sync::Arc::clone(preparar), avisar)?;
+            return Ok(Self::Propio(propio));
+        }
+        #[cfg(not(windows))]
+        let _ = recorrer;
+        let mut vigia = notify::recommended_watcher(avisar).map_err(io::Error::other)?;
+        vigia.watch(raiz, RecursiveMode::Recursive).map_err(io::Error::other)?;
+        Ok(Self::Sistema(vigia))
     }
 }
 

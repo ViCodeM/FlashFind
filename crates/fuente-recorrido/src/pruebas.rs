@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -122,4 +123,21 @@ fn el_corte_despierta_a_esperar_desde_otro_hilo() {
     assert_eq!(fin.recv_timeout(Duration::from_secs(10)), Ok(true), "esperar vuelve con error");
     hilo.join().unwrap();
     corte(); // Ya suelto: cortar otra vez no hace nada.
+}
+
+#[test]
+fn cada_hilo_que_lee_se_prepara_antes() {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..20 {
+        fs::create_dir_all(dir.path().join(format!("c{i}/d"))).unwrap();
+    }
+    let preparados = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let contar = Arc::clone(&preparados);
+    let fuente = FuenteRecorrido::nueva(dir.path()).con_hilos_preparados(Arc::new(move || {
+        contar.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }));
+    let mut entradas = 0;
+    fuente.enumerar(&mut |_| entradas += 1).unwrap();
+    assert_eq!(entradas, 40);
+    assert!(preparados.load(std::sync::atomic::Ordering::SeqCst) > 0, "los hilos propios se prepararon");
 }

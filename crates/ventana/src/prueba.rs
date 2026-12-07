@@ -86,6 +86,7 @@ pub fn indice() -> Option<flashfind_protocolo::EstadoIndice> {
     let ajustes = flashfind_protocolo::AjustesIndice {
         sin_unidades: vec!['E'],
         excluidas: vec![r"C:\Dev\node_modules".into(), r"D:\Juegos\Capturas".into()],
+        red: vec![r"\\10.10.10.30\Familiar".into()],
     };
     Some(flashfind_protocolo::EstadoIndice {
         unidades: vec!['C', 'D', 'E'],

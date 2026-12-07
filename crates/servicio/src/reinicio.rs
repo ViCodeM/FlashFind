@@ -101,11 +101,17 @@ mod pruebas {
     #[test]
     fn guarda_limpio_pide_releer_y_reinicia_una_vez() {
         let (carpeta, servicio, reinicios) = armar();
-        let pedidos = AjustesIndice { sin_unidades: vec!['d'], excluidas: vec![r"c:\Dev\".into()] };
+        let pedidos = AjustesIndice {
+            sin_unidades: vec!['d'],
+            excluidas: vec![r"c:\Dev\".into()],
+            red: vec![r"\\srv\x\".into()],
+        };
         servicio.guardar(pedidos).unwrap();
         servicio.reconstruir().unwrap();
         let estado = servicio.estado();
-        assert_eq!(estado.ajustes, AjustesIndice { sin_unidades: vec!['D'], excluidas: vec![r"C:\Dev".into()] });
+        let limpios =
+            AjustesIndice { sin_unidades: vec!['D'], excluidas: vec![r"C:\Dev".into()], red: vec![r"\\srv\x".into()] };
+        assert_eq!(estado.ajustes, limpios);
         assert_eq!((estado.unidades, estado.entradas), (vec!['C', 'D'], 9));
         assert!(ArchivoAjustes::en(carpeta.path().to_path_buf()).hay_que_releer());
         assert_eq!(reinicios.load(Ordering::SeqCst), 1, "el segundo pedido no reinicia otra vez");
@@ -114,7 +120,7 @@ mod pruebas {
     #[test]
     fn lo_invalido_no_se_guarda_ni_reinicia() {
         let (_carpeta, servicio, reinicios) = armar();
-        let malos = AjustesIndice { sin_unidades: vec!['C', 'D'], excluidas: vec![] };
+        let malos = AjustesIndice { sin_unidades: vec!['C', 'D'], excluidas: vec![], red: vec![] };
         assert!(servicio.guardar(malos).is_err());
         assert_eq!(servicio.estado().ajustes, AjustesIndice::default());
         assert_eq!(reinicios.load(Ordering::SeqCst), 0);

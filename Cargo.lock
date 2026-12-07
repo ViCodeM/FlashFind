@@ -1878,6 +1878,7 @@ dependencies = [
  "notify 8.2.2",
  "rayon",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1910,6 +1911,7 @@ dependencies = [
  "flashfind-fuente-recorrido",
  "flashfind-indexador",
  "flashfind-protocolo",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 
