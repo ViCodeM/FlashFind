@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::{Configuracion, Seccion};
 use gpui_kit::component::input::Input;
 
-use crate::ajustes::{Apariencia, CUANTAS, MAXIMO, RECOMENDADAS};
+use crate::ajustes::{Apariencia, CUANTAS, Elegido, MAXIMO, RECOMENDADAS};
 use crate::combinacion::Combinacion;
 use crate::sistema::atajo::Cual;
 use crate::vista::tema::Tema;
@@ -31,21 +31,24 @@ impl Render for Configuracion {
             .font_family("Segoe UI")
             .text_size(px(14.))
             .child(self.lateral(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p(px(20.))
-                    .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(self.seccion.nombre()))
-                    .child(self.contenido(cx)),
-            )
+            .child(self.derecha(cx))
     }
 }
 
 impl Configuracion {
+    /// La sección elegida: su título y lo que tiene.
+    fn derecha(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p(px(20.))
+            .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(self.seccion.nombre()))
+            .child(self.contenido(cx))
+    }
+
     fn lateral(&self, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
         let opciones = Seccion::TODAS.map(|seccion| {
@@ -69,6 +72,7 @@ impl Configuracion {
         match self.seccion {
             Seccion::General => self.general(cx),
             Seccion::Busqueda => self.busqueda(cx),
+            Seccion::Indice => self.seccion_indice(cx),
             Seccion::AcercaDe => acerca_de(self.tema),
         }
     }
@@ -131,12 +135,53 @@ impl Configuracion {
         let c = self.compartido.read(cx);
         let elegido = c.ajustes.elegido().clone();
         let guardadas = c.historial.busquedas().len();
-        let cuantas = CUANTAS.map(|n| {
-            pastilla(n.to_string(), n == elegido.cuantas_recientes, tema)
-                .when(!elegido.guardar_historial, |b| b.opacity(0.5))
+        let cuantas = self.pastillas_de_cuantas(&elegido, cx);
+        let ayuda = if self.cuantas_mal {
+            format!("Escribe un número de 1 a {MAXIMO}.")
+        } else {
+            format!("Recomendado: {RECOMENDADAS}. O escribe otro número, de 1 a {MAXIMO}.")
+        };
+        let caja = self.caja_de_cuantas();
+        let borrar = self.enlace_de_borrar(guardadas, cx);
+        let guardar = interruptor("guardar-historial", elegido.guardar_historial, tema)
+            .on_click(cx.listener(|c, _, _, cx| c.alternar_historial(cx)));
+        let apagar = interruptor("apagar-al-abrir", elegido.apagar_al_abrir, tema)
+            .on_click(cx.listener(|c, _, _, cx| c.alternar_apagar_al_abrir(cx)));
+        tarjeta(tema)
+            .child(fila(
+                "Guardar búsquedas recientes",
+                "Se ven con la barra vacía. Al apagarlo se borran las guardadas.",
+                guardar,
+                tema,
+            ))
+            .child(fila("Cuántas guardar", ayuda, grupo(cuantas).child(caja), tema))
+            .child(fila("Historial", format!("{guardadas} guardadas en este equipo."), borrar, tema))
+            .child(fila(
+                "Al abrir la barra, apagar «Aa», «ab» y los filtros",
+                "Así cada búsqueda empieza igual. Apagado, quedan como los dejaste.",
+                apagar,
+                tema,
+            ))
+            .into_any_element()
+    }
+}
+
+impl Configuracion {
+    /// Las cantidades de siempre; tenues si no se guarda el historial.
+    fn pastillas_de_cuantas(&self, elegido: &Elegido, cx: &mut Context<Self>) -> [Stateful<Div>; CUANTAS.len()] {
+        let (tema, prendido) = (self.tema, elegido.guardar_historial);
+        let actual = elegido.cuantas_recientes;
+        CUANTAS.map(|n| {
+            pastilla(n.to_string(), n == actual, tema)
+                .when(!prendido, |b| b.opacity(0.5))
                 .on_click(cx.listener(move |c, _, window, cx| c.elegir_cuantas(n, window, cx)))
-        });
-        let caja = div()
+        })
+    }
+
+    /// Para escribir cuántas guardar; en rojo si no es de 1 a 100.
+    fn caja_de_cuantas(&self) -> Div {
+        let tema = self.tema;
+        div()
             .w(px(64.))
             .h(px(30.))
             .px(px(6.))
@@ -147,36 +192,16 @@ impl Configuracion {
             .border_color(if self.cuantas_mal { tema.error } else { tema.borde })
             .bg(tema.pagina)
             .text_size(px(13.))
-            .child(Input::new(&self.cuantas).appearance(false));
-        let ayuda = if self.cuantas_mal {
-            format!("Escribe un número de 1 a {MAXIMO}.")
-        } else {
-            format!("Recomendado: {RECOMENDADAS}. O escribe otro número, de 1 a {MAXIMO}.")
-        };
-        let borrar = if guardadas == 0 {
-            div().text_size(px(13.)).text_color(tema.tenue).child("No hay ninguna guardada").into_any_element()
-        } else {
-            enlace("borrar-historial", "Borrar historial", tema)
-                .on_click(cx.listener(|c, _, _, cx| c.borrar_historial(cx)))
-                .into_any_element()
-        };
-        tarjeta(tema)
-            .child(fila(
-                "Guardar búsquedas recientes",
-                "Se ven con la barra vacía. Al apagarlo se borran las guardadas.",
-                interruptor("guardar-historial", elegido.guardar_historial, tema)
-                    .on_click(cx.listener(|c, _, _, cx| c.alternar_historial(cx))),
-                tema,
-            ))
-            .child(fila("Cuántas guardar", ayuda, grupo(cuantas).child(caja), tema))
-            .child(fila("Historial", format!("{guardadas} guardadas en este equipo."), borrar, tema))
-            .child(fila(
-                "Al abrir la barra, apagar «Aa», «ab» y los filtros",
-                "Así cada búsqueda empieza igual. Apagado, quedan como los dejaste.",
-                interruptor("apagar-al-abrir", elegido.apagar_al_abrir, tema)
-                    .on_click(cx.listener(|c, _, _, cx| c.alternar_apagar_al_abrir(cx))),
-                tema,
-            ))
+            .child(Input::new(&self.cuantas).appearance(false))
+    }
+
+    fn enlace_de_borrar(&self, guardadas: usize, cx: &mut Context<Self>) -> AnyElement {
+        let tema = self.tema;
+        if guardadas == 0 {
+            return div().text_size(px(13.)).text_color(tema.tenue).child("No hay ninguna guardada").into_any_element();
+        }
+        enlace("borrar-historial", "Borrar historial", tema)
+            .on_click(cx.listener(|c, _, _, cx| c.borrar_historial(cx)))
             .into_any_element()
     }
 }
@@ -186,6 +211,7 @@ fn opcion_lateral(seccion: Seccion, elegida: bool, tema: Tema) -> Stateful<Div> 
     let icono = match seccion {
         Seccion::General => gpui_kit::assets::IconName::Settings,
         Seccion::Busqueda => gpui_kit::assets::IconName::Search,
+        Seccion::Indice => gpui_kit::assets::IconName::HardDrive,
         Seccion::AcercaDe => gpui_kit::assets::IconName::Info,
     };
     let base = div()
@@ -223,12 +249,12 @@ fn acerca_de(tema: Tema) -> AnyElement {
 }
 
 /// La tarjeta blanca (u oscura) con borde, como las de Nucleo.
-fn tarjeta(tema: Tema) -> Div {
+pub(super) fn tarjeta(tema: Tema) -> Div {
     div().flex().flex_col().rounded(px(8.)).border_1().border_color(tema.borde).bg(tema.fondo).overflow_hidden()
 }
 
 /// Un ajuste: a la izquierda qué es y para qué, a la derecha su control.
-fn fila(titulo: &'static str, ayuda: impl Into<SharedString>, control: impl IntoElement, tema: Tema) -> Div {
+pub(super) fn fila(titulo: &'static str, ayuda: impl Into<SharedString>, control: impl IntoElement, tema: Tema) -> Div {
     div()
         .px(px(16.))
         .py(px(12.))
@@ -266,12 +292,12 @@ fn interruptor(id: &'static str, prendido: bool, tema: Tema) -> Stateful<Div> {
 }
 
 /// Las opciones juntas, como un control segmentado.
-fn grupo(opciones: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+pub(super) fn grupo(opciones: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div().flex().items_center().gap(px(4.)).children(opciones)
 }
 
 /// Una opción de un grupo: la elegida con borde azul (como «Aa» prendido).
-fn pastilla(texto: impl Into<SharedString>, elegida: bool, tema: Tema) -> Stateful<Div> {
+pub(super) fn pastilla(texto: impl Into<SharedString>, elegida: bool, tema: Tema) -> Stateful<Div> {
     let texto: SharedString = texto.into();
     div()
         .id(texto.clone())
@@ -294,7 +320,7 @@ fn pastilla(texto: impl Into<SharedString>, elegida: bool, tema: Tema) -> Statef
 }
 
 /// Texto azul que se puede pulsar.
-fn enlace(id: &'static str, texto: &'static str, tema: Tema) -> Stateful<Div> {
+pub(super) fn enlace(id: &'static str, texto: &'static str, tema: Tema) -> Stateful<Div> {
     div()
         .id(id)
         .px(px(8.))

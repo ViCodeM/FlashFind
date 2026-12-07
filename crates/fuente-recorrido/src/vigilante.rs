@@ -5,11 +5,11 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use flashfind_dominio::{Cambio, ErrorFuente, VigilanteCambios};
+use flashfind_dominio::{Cambio, Corte, ErrorFuente, VigilanteCambios};
 use notify::event::{Event, EventKind, ModifyKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
@@ -20,7 +20,9 @@ pub struct VigilanteRecorrido {
     raiz: PathBuf,
     // Se guarda para que siga vigilando: al soltarlo se apaga.
     _vigia: RecommendedWatcher,
-    avisos: Receiver<notify::Result<Event>>,
+    avisos: Receiver<Llega>,
+    /// Para que el corte pueda despertar a `esperar`.
+    emisor: Sender<Llega>,
     sin_acceso: Arc<AtomicUsize>,
 }
 
@@ -30,9 +32,13 @@ impl VigilanteRecorrido {
         let (emisor, avisos) = channel();
         let error =
             |e: notify::Error| ErrorFuente::io(format!("no se pudo vigilar {}", raiz.display()), io::Error::other(e));
-        let mut vigia = notify::recommended_watcher(emisor).map_err(error)?;
+        let del_sistema = emisor.clone();
+        let mut vigia = notify::recommended_watcher(move |aviso| {
+            let _ = del_sistema.send(Llega::Aviso(aviso));
+        })
+        .map_err(error)?;
         vigia.watch(raiz, RecursiveMode::Recursive).map_err(error)?;
-        Ok(Self { raiz: raiz.to_path_buf(), _vigia: vigia, avisos, sin_acceso })
+        Ok(Self { raiz: raiz.to_path_buf(), _vigia: vigia, avisos, emisor, sin_acceso })
     }
 
     fn reflejar(&self, aviso: notify::Result<Event>, destino: &mut dyn FnMut(Cambio)) -> Result<(), ErrorFuente> {
@@ -73,6 +79,12 @@ impl VigilanteRecorrido {
     }
 }
 
+/// Lo que le llega a `esperar`: un aviso del sistema o el corte.
+enum Llega {
+    Aviso(notify::Result<Event>),
+    Corte,
+}
+
 /// Una carpeta que aparece (creada, movida o renombrada) llega con todo lo
 /// que tiene dentro, y de eso no siempre hay aviso propio.
 fn trae_contenido(tipo: &EventKind) -> bool {
@@ -81,13 +93,25 @@ fn trae_contenido(tipo: &EventKind) -> bool {
 
 impl VigilanteCambios for VigilanteRecorrido {
     fn esperar(&mut self, destino: &mut dyn FnMut(Cambio)) -> Result<(), ErrorFuente> {
-        let primero = self.avisos.recv().map_err(|_| {
-            ErrorFuente::io(format!("se dejó de vigilar {}", self.raiz.display()), io::ErrorKind::BrokenPipe.into())
-        })?;
-        self.reflejar(primero, destino)?;
-        while let Ok(aviso) = self.avisos.try_recv() {
-            self.reflejar(aviso, destino)?;
+        let fin =
+            |tipo: io::ErrorKind| ErrorFuente::io(format!("se dejó de vigilar {}", self.raiz.display()), tipo.into());
+        let primero = self.avisos.recv().map_err(|_| fin(io::ErrorKind::BrokenPipe))?;
+        let mut siguiente = Some(primero);
+        while let Some(llega) = siguiente {
+            match llega {
+                Llega::Aviso(aviso) => self.reflejar(aviso, destino)?,
+                Llega::Corte => return Err(fin(io::ErrorKind::Interrupted)),
+            }
+            siguiente = self.avisos.try_recv().ok();
         }
         Ok(())
+    }
+
+    /// Al soltarse el vigilante se apaga la vigilancia del sistema.
+    fn corte(&self) -> Option<Corte> {
+        let emisor = Mutex::new(self.emisor.clone());
+        Some(Arc::new(move || {
+            let _ = emisor.lock().unwrap_or_else(PoisonError::into_inner).send(Llega::Corte);
+        }))
     }
 }

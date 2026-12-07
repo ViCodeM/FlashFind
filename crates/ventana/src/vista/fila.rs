@@ -32,6 +32,12 @@ pub struct Datos<'a> {
 
 pub fn dibujar(d: Datos<'_>, tema: &Tema) -> Div {
     let nombre = nombre_marcado(&d, tema);
+    let carpeta = div().text_size(px(12.)).text_color(tema.tenue).truncate().child(d.fila.carpeta.clone());
+    let textos = div()
+        .flex_1()
+        .min_w_0()
+        .child(div().text_size(px(14.)).text_color(tema.texto).truncate().child(nombre))
+        .child(carpeta);
     div()
         .w_full()
         .flex()
@@ -41,25 +47,15 @@ pub fn dibujar(d: Datos<'_>, tema: &Tema) -> Div {
         .px(px(10.))
         .rounded(px(5.))
         .border_1()
-        .map(
-            |fila| {
-                if d.elegida {
-                    fila.border_color(tema.acento).bg(tema.seleccion)
-                } else {
-                    fila.border_color(tema.fondo)
-                }
-            },
-        )
+        .map(|fila| marcar_si_elegida(fila, d.elegida, tema))
         .child(icono(d.icono.clone(), 20.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().text_size(px(14.)).text_color(tema.texto).truncate().child(nombre))
-                .child(div().text_size(px(12.)).text_color(tema.tenue).truncate().child(d.fila.carpeta.clone())),
-        )
+        .child(textos)
         .child(dato(formato::tamano(d.fila.tamano, d.fila.es_carpeta), ANCHO_TAMANO, tema))
         .child(dato(formato::fecha(d.fila.modificado, d.hoy), ANCHO_FECHA, tema))
+}
+
+fn marcar_si_elegida(fila: Div, elegida: bool, tema: &Tema) -> Div {
+    if elegida { fila.border_color(tema.acento).bg(tema.seleccion) } else { fila.border_color(tema.fondo) }
 }
 
 /// El nombre con lo buscado marcado (en negrita y con el color de marca).

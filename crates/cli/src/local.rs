@@ -67,6 +67,7 @@ fn indexar(argumentos: &Argumentos) -> Option<(Indexador, Receiver<Evento>)> {
         separador: std::path::MAIN_SEPARATOR,
         archivo: argumentos.archivo_del_indice(),
         cambios_para_guardar: CAMBIOS_PARA_GUARDAR,
+        excluidas: Vec::new(),
     };
     let Arranque { indexador, eventos, cargas, avisos } = Indexador::iniciar(destinos, opciones);
     avisos.iter().for_each(|aviso| eprintln!("{aviso}"));

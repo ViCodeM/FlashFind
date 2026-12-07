@@ -1,4 +1,4 @@
-//! Las tres llamadas al sistema que necesita la vigilancia de NTFS. Es el
+//! Las llamadas al sistema que necesita la vigilancia de NTFS. Es el
 //! único lugar con `unsafe` de este crate.
 
 use std::fs::File;
@@ -6,7 +6,7 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::ptr::null_mut;
 
-use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::IO::{CancelIoEx, DeviceIoControl};
 use windows_sys::Win32::System::Ioctl::{FSCTL_GET_NTFS_FILE_RECORD, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_USN_JOURNAL};
 
 use crate::bytes::{u32_en, u64_en};
@@ -14,6 +14,14 @@ use crate::marca::{EstadoDiario, PosicionDiario};
 
 const MASCARA_REGISTRO: u64 = 0x0000_FFFF_FFFF_FFFF;
 const TODOS_LOS_MOTIVOS: u32 = 0xFFFF_FFFF;
+
+/// Hace volver con error la lectura que esté esperando en este volumen,
+/// la haya empezado el hilo que sea.
+pub fn cancelar_lecturas(volumen: &File) {
+    // SAFETY: el handle es del volumen abierto (vive mientras `volumen`); sin
+    // OVERLAPPED (nulo) se cancela todo lo pendiente de ese handle.
+    unsafe { CancelIoEx(volumen.as_raw_handle(), std::ptr::null()) };
+}
 
 fn control(volumen: &File, codigo: u32, entrada: &[u8], salida: &mut [u8]) -> io::Result<usize> {
     let mut devueltos = 0u32;

@@ -2,21 +2,26 @@
 //! archivo que cambió, relee su registro de la MFT para saber cómo quedó.
 
 use std::fs::File;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use flashfind_dominio::{Cambio, ErrorFuente, VigilanteCambios};
+use flashfind_dominio::{Cambio, Corte, ErrorFuente, VigilanteCambios};
 
 use crate::diario::{Accion, leer_lote};
 use crate::ensamblador::{Enlaces, clave_de_enlace, entradas_de, es_interno};
 use crate::marca::{PosicionDiario, codificar};
 use crate::registro::{Firmas, leer_registro};
-use crate::win32::{leer_diario, leer_registro_mft};
+use crate::win32::{cancelar_lecturas, leer_diario, leer_registro_mft};
 
 /// Lo que se lee del diario de una vez.
 const BYTES_POR_LECTURA: usize = 64 * 1024;
 
 pub struct VigilanteNtfs {
     unidad: String,
-    volumen: File,
+    /// Compartido solo con su corte, que lo ve sin retenerlo: al soltarse el
+    /// vigilante la unidad queda libre.
+    volumen: Arc<File>,
+    cortado: Arc<AtomicBool>,
     posicion: PosicionDiario,
     bytes_por_registro: usize,
     enlaces: Enlaces,
@@ -31,7 +36,15 @@ impl VigilanteNtfs {
         bytes_por_registro: usize,
         enlaces: Enlaces,
     ) -> Self {
-        Self { unidad, volumen, posicion, bytes_por_registro, enlaces, bufer: vec![0u8; BYTES_POR_LECTURA] }
+        Self {
+            unidad,
+            volumen: Arc::new(volumen),
+            cortado: Arc::default(),
+            posicion,
+            bytes_por_registro,
+            enlaces,
+            bufer: vec![0u8; BYTES_POR_LECTURA],
+        }
     }
 
     fn reflejar(&mut self, registro: u64, accion: Accion, destino: &mut dyn FnMut(Cambio)) -> Result<(), ErrorFuente> {
@@ -84,8 +97,16 @@ impl VigilanteNtfs {
     /// Lee un lote del diario y lo refleja. Devuelve `false` si no había
     /// nada nuevo (solo posible sin `esperar`).
     fn leer_un_lote(&mut self, esperar: bool, destino: &mut dyn FnMut(Cambio)) -> Result<bool, ErrorFuente> {
-        let leidos = leer_diario(&self.volumen, self.posicion, &mut self.bufer, esperar)
-            .map_err(|e| ErrorFuente::io(format!("se dejó de leer el diario de {}", self.unidad), e))?;
+        let cortado = || ErrorFuente::io(format!("se soltó {}", self.unidad), std::io::ErrorKind::Interrupted.into());
+        if self.cortado.load(Ordering::SeqCst) {
+            return Err(cortado());
+        }
+        let leidos = leer_diario(&self.volumen, self.posicion, &mut self.bufer, esperar).map_err(|e| {
+            if self.cortado.load(Ordering::SeqCst) {
+                return cortado();
+            }
+            ErrorFuente::io(format!("se dejó de leer el diario de {}", self.unidad), e)
+        })?;
         let Some(lote) = leer_lote(&self.bufer[..leidos]) else {
             return Ok(esperar);
         };
@@ -117,5 +138,16 @@ impl VigilanteCambios for VigilanteNtfs {
 
     fn marca(&self) -> Option<Vec<u8>> {
         Some(codificar(self.posicion))
+    }
+
+    /// Marca el corte y cancela la espera en el diario.
+    fn corte(&self) -> Option<Corte> {
+        let (volumen, cortado) = (Arc::downgrade(&self.volumen), Arc::clone(&self.cortado));
+        Some(Arc::new(move || {
+            cortado.store(true, Ordering::SeqCst);
+            if let Some(volumen) = volumen.upgrade() {
+                cancelar_lecturas(&volumen);
+            }
+        }))
     }
 }

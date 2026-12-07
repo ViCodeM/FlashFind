@@ -6,8 +6,8 @@ use std::fs::File;
 use std::io;
 
 use crate::{
-    Aviso, Bienvenida, Pregunta, Respuesta, TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO, TUBERIA, TipoConexion, enviar,
-    recibir, saludar,
+    Aviso, Bienvenida, PedidoIndice, Pregunta, Respuesta, RespuestaIndice, TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO,
+    TUBERIA, TipoConexion, enviar, recibir, saludar,
 };
 
 /// Una conexión para preguntar. Si falla, ya no sirve: se abre otra.
@@ -44,6 +44,25 @@ impl Avisos {
 
     /// Espera (sin gastar) hasta el siguiente aviso. `Err` si el servicio se fue.
     pub fn siguiente(&mut self) -> io::Result<Aviso> {
+        recibir(&mut self.conexion, TOPE_DEL_SERVICIO)
+    }
+}
+
+/// Una conexión para ver y cambiar qué se indexa.
+pub struct Indice {
+    conexion: File,
+}
+
+impl Indice {
+    /// `NotFound` si el servicio no está corriendo.
+    pub fn conectar() -> io::Result<Self> {
+        let mut conexion = abrir()?;
+        saludar(&mut conexion, TipoConexion::Indice)?;
+        Ok(Self { conexion })
+    }
+
+    pub fn pedir(&mut self, pedido: &PedidoIndice) -> io::Result<RespuestaIndice> {
+        enviar(&mut self.conexion, pedido, TOPE_DEL_CLIENTE)?;
         recibir(&mut self.conexion, TOPE_DEL_SERVICIO)
     }
 }

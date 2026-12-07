@@ -2,14 +2,34 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, Div, InteractiveElement, IntoElement, ParentElement, Rgba, SharedString, Stateful, Styled, div, px,
+    AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement, Rgba, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, div, px,
 };
 
+use super::letrero;
 use super::tema::Tema;
 use crate::busqueda::estado::{Busqueda, Resultado};
 use crate::conexion::Estado;
 use crate::formato;
 use crate::operaciones::Operaciones;
+
+/// «Aa» y «ab» con su letrero. `alternar(.., true, ..)` es «Aa».
+pub fn aa_y_ab<T: 'static>(
+    busqueda: &Busqueda,
+    tema: Tema,
+    alternar: fn(&mut T, bool, &mut Context<T>),
+    cx: &mut Context<T>,
+) -> [Stateful<Div>; 2] {
+    [
+        opcion("Aa", busqueda.distinguir_mayusculas, tema)
+            .tooltip(letrero::de("Distinguir mayúsculas y minúsculas", tema))
+            .on_click(cx.listener(move |t, _, _, cx| alternar(t, true, cx))),
+        opcion("ab", busqueda.palabra_completa, tema)
+            .tooltip(letrero::de("Buscar solo la palabra completa", tema))
+            .underline()
+            .on_click(cx.listener(move |t, _, _, cx| alternar(t, false, cx))),
+    ]
+}
 
 /// «Aa» o «ab»: prendido se ve con el acento. El clic lo pone quien lo usa.
 pub fn opcion(texto: &'static str, prendida: bool, tema: Tema) -> Stateful<Div> {

@@ -106,3 +106,20 @@ fn una_carpeta_movida_llega_con_su_contenido() {
     fs::rename(afuera.path().join("paquete"), dir.path().join("paquete")).unwrap();
     assert!(esperar_cambio(&cambios, es_poner("dentro.txt")), "no llegó el contenido de la carpeta movida");
 }
+
+#[test]
+fn el_corte_despierta_a_esperar_desde_otro_hilo() {
+    let dir = tempfile::tempdir().unwrap();
+    let fuente = FuenteRecorrido::nueva(dir.path());
+    let mut vigilante = fuente.vigilar().unwrap();
+    let corte = vigilante.corte().expect("se puede cortar");
+    let (listo, fin) = channel();
+    let hilo = std::thread::spawn(move || {
+        let resultado = vigilante.esperar(&mut |_| {});
+        listo.send(resultado.is_err()).unwrap();
+    });
+    corte();
+    assert_eq!(fin.recv_timeout(Duration::from_secs(10)), Ok(true), "esperar vuelve con error");
+    hilo.join().unwrap();
+    corte(); // Ya suelto: cortar otra vez no hace nada.
+}

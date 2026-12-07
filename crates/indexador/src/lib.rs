@@ -8,6 +8,7 @@ mod armado;
 mod carga;
 mod guardian;
 mod respuestas;
+mod unidades;
 mod vigilancia;
 
 use std::path::PathBuf;
@@ -55,6 +56,8 @@ pub struct Opciones {
     /// Cambios que deben juntarse para reescribirlo (normalmente
     /// [`CAMBIOS_PARA_GUARDAR`]). Un volumen leído de cero siempre se guarda.
     pub cambios_para_guardar: usize,
+    /// Carpetas que no entran al índice (de fábrica, ninguna).
+    pub excluidas: Vec<String>,
 }
 
 type Publicado = RwLock<Arc<Indice>>;
@@ -64,6 +67,7 @@ type Publicado = RwLock<Arc<Indice>>;
 pub struct Indexador {
     publicado: Arc<Publicado>,
     guardian: Option<Sender<guardian::Pedido>>,
+    unidades: Arc<unidades::Unidades>,
 }
 
 /// Lo que deja el arranque: el indexador, por dónde llegan sus eventos y
@@ -84,6 +88,7 @@ impl Indexador {
         let guardadas = leer_guardadas(&opciones, &mut avisos);
         let (lecturas, cargas) = carga::leer_todos(destinos, guardadas);
         let mut catalogo = Catalogo::nuevo(opciones.separador);
+        catalogo.excluir(&opciones.excluidas);
         let volumenes: Vec<_> =
             lecturas.into_iter().map(|(fuente, lectura)| (catalogo.agregar(lectura), fuente)).collect();
         // Lo retomado ya está en el archivo; lo leído del disco, no.
@@ -95,6 +100,8 @@ impl Indexador {
 
         let (emisor_eventos, eventos) = channel();
         let rearmar = armado::iniciar(Arc::clone(&catalogo), Arc::clone(&publicado), emisor_eventos.clone());
+        let unidades =
+            Arc::new(unidades::Unidades::nuevas(Arc::clone(&catalogo), rearmar.clone(), emisor_eventos.clone()));
         let guardian = opciones.archivo.map(|ruta| {
             guardian::iniciar(ruta, Arc::clone(&catalogo), opciones.cambios_para_guardar, emisor_eventos.clone())
         });
@@ -103,11 +110,28 @@ impl Indexador {
         // está al día sin armar todo dos veces.
         bloquear(&catalogo).armar();
         for (volumen, fuente) in volumenes {
-            vigilancia::iniciar(volumen, fuente, Arc::clone(&catalogo), rearmar.clone(), emisor_eventos.clone());
+            unidades.vigilar(volumen, fuente);
         }
         let indice = Arc::new(bloquear(&catalogo).actualizar());
         *publicado.write().unwrap_or_else(PoisonError::into_inner) = indice;
-        Arranque { indexador: Self { publicado, guardian }, eventos, cargas, avisos }
+        Arranque { indexador: Self { publicado, guardian, unidades }, eventos, cargas, avisos }
+    }
+
+    /// Una unidad que se conectó con el servicio corriendo: se lee y se
+    /// vigila. `None` si ya se estaba vigilando.
+    pub fn agregar(&self, destino: Destino) -> Option<Carga> {
+        self.unidades.agregar(destino)
+    }
+
+    /// Suelta la unidad (para que Windows pueda expulsarla) y quita lo suyo
+    /// del índice. `false` si no se conocía.
+    pub fn quitar(&self, raiz: &str) -> bool {
+        self.unidades.quitar(raiz)
+    }
+
+    /// Raíces de las unidades que se están vigilando.
+    pub fn vigiladas(&self) -> Vec<String> {
+        self.unidades.vigiladas()
     }
 
     /// El índice más reciente. Se puede seguir usando aunque llegue otro.

@@ -3,6 +3,7 @@
 
 mod busqueda;
 mod catalogo;
+mod excluidas;
 mod indice;
 mod minusculas;
 mod texto_en_bloque;

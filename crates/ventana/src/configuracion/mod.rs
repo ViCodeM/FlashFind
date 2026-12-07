@@ -5,6 +5,8 @@
 //! `dibujo`.
 
 mod dibujo;
+mod indice;
+mod indice_vista;
 
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, KeyDownEvent, Subscription, TitlebarOptions, Window, WindowBounds,
@@ -15,7 +17,7 @@ use gpui_kit::AppContext;
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use crate::ajustes::{self, Apariencia, Elegido};
-use crate::compartido::{AjustesCambiados, Compartido};
+use crate::compartido::{AjustesCambiados, Compartido, IndiceAlDia};
 use crate::senal::{Canal, Senal};
 use crate::sistema::atajo::Cual;
 use crate::vista::tema::{self, Tema};
@@ -25,25 +27,28 @@ pub enum Seccion {
     #[default]
     General,
     Busqueda,
+    Indice,
     AcercaDe,
 }
 
 impl Seccion {
-    pub const TODAS: [Seccion; 3] = [Seccion::General, Seccion::Busqueda, Seccion::AcercaDe];
+    pub const TODAS: [Seccion; 4] = [Seccion::General, Seccion::Busqueda, Seccion::Indice, Seccion::AcercaDe];
 
     pub fn nombre(self) -> &'static str {
         match self {
             Seccion::General => "General",
             Seccion::Busqueda => "Búsqueda",
+            Seccion::Indice => "Índice",
             Seccion::AcercaDe => "Acerca de",
         }
     }
 
-    /// Para las pruebas: `general`, `busqueda` o `acerca`.
+    /// Para las pruebas: `general`, `busqueda`, `indice` o `acerca`.
     pub fn de_clave(texto: &str) -> Option<Self> {
         match texto {
             "general" => Some(Seccion::General),
             "busqueda" => Some(Seccion::Busqueda),
+            "indice" => Some(Seccion::Indice),
             "acerca" => Some(Seccion::AcercaDe),
             _ => None,
         }
@@ -58,6 +63,8 @@ pub struct Configuracion {
     cuantas: Entity<InputState>,
     /// Lo escrito no es un número de 1 a 100.
     cuantas_mal: bool,
+    /// Qué indexa el servicio y lo que se va cambiando.
+    indice: indice::SeccionIndice,
     tema: Tema,
     foco: FocusHandle,
     _avisos: Vec<Subscription>,
@@ -76,6 +83,12 @@ pub fn opciones(cx: &App) -> WindowOptions {
 }
 
 impl Configuracion {
+    fn al_cambiar_cuantas(&mut self, evento: &InputEvent, cx: &mut Context<Self>) {
+        if matches!(evento, InputEvent::Change) {
+            self.escribir_cuantas(cx);
+        }
+    }
+
     pub fn nueva(compartido: Entity<Compartido>, canal: Canal, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let foco = cx.focus_handle();
         window.focus(&foco, cx);
@@ -83,28 +96,29 @@ impl Configuracion {
         let cuantas = cx.new(|cx| InputState::new(window, cx).placeholder("1–100").default_value(actuales));
         let avisos = vec![
             crate::sistema::recorte::vigilar(window, cx),
-            cx.subscribe_in(&cuantas, window, |c, _, evento: &InputEvent, _, cx| {
-                if matches!(evento, InputEvent::Change) {
-                    c.escribir_cuantas(cx);
-                }
-            }),
+            cx.subscribe_in(&cuantas, window, |c, _, evento: &InputEvent, _, cx| c.al_cambiar_cuantas(evento, cx)),
             cx.observe_window_appearance(window, |c, window, cx| c.tema = tema::seguir(window, cx)),
             cx.observe(&compartido, |_, _, cx| cx.notify()),
+            cx.subscribe(&compartido, |c, _, _: &IndiceAlDia, cx| c.indice_al_dia(cx)),
             cx.subscribe_in(&compartido, window, |c, _, _: &AjustesCambiados, window, cx| {
                 c.tema = tema::seguir(window, cx);
                 cx.notify();
             }),
         ];
-        Self {
-            seccion: crate::prueba::configuracion().unwrap_or_default(),
+        let seccion = crate::prueba::configuracion().unwrap_or_default();
+        let mut configuracion = Self {
+            seccion,
             compartido,
             canal,
             cuantas,
             cuantas_mal: false,
+            indice: Default::default(),
             tema: tema::seguir(window, cx),
             foco,
             _avisos: avisos,
-        }
+        };
+        configuracion.elegir_seccion(seccion, cx);
+        configuracion
     }
 
     /// La trae al frente si ya estaba abierta.
@@ -115,6 +129,9 @@ impl Configuracion {
 
     fn elegir_seccion(&mut self, seccion: Seccion, cx: &mut Context<Self>) {
         self.seccion = seccion;
+        if seccion == Seccion::Indice {
+            self.pedir_estado(cx);
+        }
         cx.notify();
     }
 
@@ -186,6 +203,7 @@ mod pruebas {
     fn cada_seccion_por_su_clave() {
         assert_eq!(Seccion::de_clave("busqueda"), Some(Seccion::Busqueda));
         assert_eq!(Seccion::de_clave("acerca"), Some(Seccion::AcercaDe));
+        assert_eq!(Seccion::de_clave("indice"), Some(Seccion::Indice));
         assert_eq!(Seccion::de_clave("otra"), None);
         assert_eq!(Seccion::default(), Seccion::General);
     }

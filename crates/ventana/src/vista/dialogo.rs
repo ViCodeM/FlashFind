@@ -20,18 +20,7 @@ pub fn dibujar<V: ConOperaciones>(dialogo: &Dialogo, tema: Tema, cx: &mut Contex
             caja(tema)
                 .child(titulo("Renombrar"))
                 .child(texto(format!("En {carpeta}"), tema.tenue))
-                .child(
-                    div()
-                        .h(px(38.))
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(5.))
-                        .border_1()
-                        .border_color(tema.acento)
-                        .bg(tema.pagina)
-                        .child(Input::new(entrada).appearance(false)),
-                )
+                .child(campo(entrada, tema))
                 .children(error.clone().map(|e| texto(e, tema.error)))
                 .child(botones(tema, "Renombrar", tema.acento, rgba(0xFFFFFFFF), cx))
         }
@@ -43,20 +32,32 @@ pub fn dibujar<V: ConOperaciones>(dialogo: &Dialogo, tema: Tema, cx: &mut Contex
                 .child(botones(tema, "Enviar a la papelera", tema.error, rgba(0xFFFFFFFF), cx))
         }
     };
-    deferred(
-        div()
-            .id("fondo-dialogo")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(12.))
-            .bg(rgba(0x000000A6))
-            .on_click(cx.listener(|v, _, window, cx| v.cancelar(window, cx)))
-            .child(caja.id("caja-dialogo").on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())),
-    )
-    .with_priority(2)
+    let caja = caja.id("caja-dialogo").on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    let fondo = div()
+        .id("fondo-dialogo")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(12.))
+        .bg(rgba(0x000000A6))
+        .on_click(cx.listener(|v, _, window, cx| v.cancelar(window, cx)));
+    deferred(fondo.child(caja)).with_priority(2)
+}
+
+/// Donde se escribe el nombre nuevo.
+fn campo(entrada: &gpui_kit::Entity<gpui_kit::component::input::InputState>, tema: Tema) -> Div {
+    div()
+        .h(px(38.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .rounded(px(5.))
+        .border_1()
+        .border_color(tema.acento)
+        .bg(tema.pagina)
+        .child(Input::new(entrada).appearance(false))
 }
 
 fn caja(tema: Tema) -> Div {

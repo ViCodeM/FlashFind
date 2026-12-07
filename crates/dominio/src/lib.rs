@@ -10,7 +10,7 @@ pub use consulta::{
     leer_consulta,
 };
 pub use entrada::EntradaNueva;
-pub use fuente::{Cambio, ErrorFuente, FuenteVolumen, VigilanteCambios};
+pub use fuente::{Cambio, Corte, ErrorFuente, FuenteVolumen, VigilanteCambios};
 
 /// Crédito que muestra toda interfaz del sistema.
 pub const CREDITO: &str = "Desarrollado por Ing. Víctor Maldonado";

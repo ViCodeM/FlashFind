@@ -35,10 +35,7 @@ impl Render for Barra {
             .font_family("Segoe UI")
             .capture_key_down(cx.listener(Self::tecla))
             .child(self.cabeza(cx))
-            .children(
-                filtros::etiquetas(self, cx)
-                    .map(|fila| fila.px(px(12.)).py(px(8.)).border_b_1().border_color(tema.separador)),
-            )
+            .children(filtros::etiquetas(self, cx).map(|fila| con_raya_abajo(fila, tema)))
             .child(self.cuerpo(cx))
             .child(pie::dibujar(self, ancho, cx))
             // Desde todo el borde de arriba también se arrastra la barra.
@@ -50,10 +47,26 @@ impl Render for Barra {
     }
 }
 
+/// Las etiquetas de filtros, separadas de lo que sigue.
+fn con_raya_abajo(fila: gpui_kit::Div, tema: Tema) -> gpui_kit::Div {
+    fila.px(px(12.)).py(px(8.)).border_b_1().border_color(tema.separador)
+}
+
 /// El título sobre una columna de números: mismo ancho que el dato, más el
 /// aire del título, y alineado a la derecha como el dato.
 fn dato_que_ordena(ancho: f32) -> gpui_kit::Div {
     div().flex().items_center().justify_end().gap_1().w(px(ancho + 8.)).mr(px(-8.)).flex_none()
+}
+
+/// La lupa también sirve para arrastrar la barra (como el pie).
+fn asa(tema: Tema) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id("asa")
+        .h_full()
+        .flex()
+        .items_center()
+        .window_control_area(WindowControlArea::Drag)
+        .child(Icon::new(IconName::Search).text_color(tema.tenue))
 }
 
 /// La × para cerrar la barra (lo mismo que Esc).
@@ -75,6 +88,16 @@ fn cerrar(tema: Tema) -> gpui_kit::Stateful<gpui_kit::Div> {
 impl Barra {
     fn cabeza(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busqueda = &self.buscador.busqueda;
+        // Sin `min_w_0` el campo pide todo el ancho y saca de la vista a «Aa» y «ab».
+        let cerrar = cerrar(self.tema)
+            .tooltip(letrero::de("Cerrar (Esc)", self.tema))
+            .on_click(cx.listener(|barra, _, window, cx| barra.cerrar(window, cx)));
+        let campo = div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .text_size(px(17.))
+            .child(Input::new(&self.entrada).appearance(false).cleanable(true));
         div()
             .flex()
             .flex_none()
@@ -84,44 +107,13 @@ impl Barra {
             .px(px(12.))
             .border_b_1()
             .border_color(self.tema.separador)
-            .child(
-                // La lupa también sirve para arrastrar la barra (como el pie).
-                div()
-                    .id("asa")
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .window_control_area(WindowControlArea::Drag)
-                    .child(Icon::new(IconName::Search).text_color(self.tema.tenue)),
-            )
-            .child(
-                // Sin `min_w_0` el campo pide todo el ancho y saca de la vista a «Aa» y «ab».
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_size(px(17.))
-                    .child(Input::new(&self.entrada).appearance(false).cleanable(true)),
-            )
+            .child(asa(self.tema))
+            .child(campo)
             .child(div().w(px(1.)).h(px(22.)).bg(self.tema.separador))
-            .child(
-                partes::opcion("Aa", busqueda.distinguir_mayusculas, self.tema)
-                    .tooltip(letrero::de("Distinguir mayúsculas y minúsculas", self.tema))
-                    .on_click(cx.listener(|barra, _, _, cx| barra.alternar(true, cx))),
-            )
-            .child(
-                partes::opcion("ab", busqueda.palabra_completa, self.tema)
-                    .tooltip(letrero::de("Buscar solo la palabra completa", self.tema))
-                    .underline()
-                    .on_click(cx.listener(|barra, _, _, cx| barra.alternar(false, cx))),
-            )
+            .children(partes::aa_y_ab(busqueda, self.tema, Self::alternar, cx))
             .child(filtros::boton(self, cx).flex_none())
             .child(div().w(px(1.)).h(px(22.)).bg(self.tema.separador))
-            .child(
-                cerrar(self.tema)
-                    .tooltip(letrero::de("Cerrar (Esc)", self.tema))
-                    .on_click(cx.listener(|barra, _, window, cx| barra.cerrar(window, cx))),
-            )
+            .child(cerrar)
     }
 
     fn cuerpo(&mut self, cx: &mut Context<Self>) -> AnyElement {

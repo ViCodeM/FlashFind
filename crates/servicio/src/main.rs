@@ -4,6 +4,8 @@
 //! - `desinstalar`: lo detiene y lo quita con su índice y el programa. Como
 //!   administrador. Con `--solo-servicio` deja el programa (lo usa el
 //!   desinstalador, que borra la carpeta él mismo).
+//! - `reiniciar`: lo detiene y lo arranca otra vez. Lo usa el propio
+//!   servicio al cambiar qué se indexa.
 //! - `consola`: corre igual que el servicio pero en esta ventana, hasta Enter.
 //! - `correr`: lo usa Windows para arrancarlo; no se llama a mano.
 
@@ -14,7 +16,7 @@ mod servicio_windows;
 
 use std::process::ExitCode;
 
-const USO: &str = "Uso: flashfind-servicio instalar | desinstalar [--solo-servicio] | consola";
+const USO: &str = "Uso: flashfind-servicio instalar | desinstalar [--solo-servicio] | reiniciar | consola";
 
 #[cfg(windows)]
 fn main() -> ExitCode {
@@ -22,6 +24,7 @@ fn main() -> ExitCode {
     let resultado = match orden.as_str() {
         "instalar" => instalacion::instalar(),
         "desinstalar" => instalacion::desinstalar(alcance_de(std::env::args().nth(2).as_deref())),
+        "reiniciar" => instalacion::reiniciar(),
         "consola" => consola(),
         "correr" => servicio_windows::despachar()
             .map(|()| String::new())

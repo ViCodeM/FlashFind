@@ -3,6 +3,8 @@
 //! crate que conoce las fuentes concretas; los demás reciben puertos.
 
 pub mod disco;
+#[cfg(windows)]
+pub mod expulsion;
 mod fuentes;
 pub mod rutas;
 mod unidades;

@@ -1,4 +1,11 @@
+use std::sync::Arc;
+
 use crate::EntradaNueva;
+
+/// Suelta la unidad desde otro hilo (p. ej. al expulsar una USB): el
+/// `esperar` en curso vuelve con error y, al soltarse el vigilante, la
+/// unidad queda libre. Se puede llamar más de una vez.
+pub type Corte = Arc<dyn Fn() + Send + Sync>;
 
 /// Puerto: algo que sabe enumerar todo lo que hay en un volumen o carpeta
 /// raíz y después avisar de cada cambio.
@@ -43,6 +50,12 @@ pub trait VigilanteCambios: Send {
     /// Hasta dónde ya entregó. Con ella, `FuenteVolumen::reanudar` sigue sin
     /// perder nada. `None` si la fuente no puede retomar.
     fn marca(&self) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Cómo cortarlo desde otro hilo. `None` si no se puede (solo se suelta
+    /// cuando su `esperar` vuelve solo).
+    fn corte(&self) -> Option<Corte> {
         None
     }
 }

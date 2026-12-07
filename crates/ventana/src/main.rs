@@ -1,6 +1,7 @@
-//! `flashfind-ventana`: la barra flotante de FlashFind. Arranca escondida;
-//! en pantalla solo queda su icono junto al reloj. Ctrl+Shift+K la muestra y
-//! Ctrl+Alt+Shift+K abre la ventana completa maximizada.
+//! `flashfind-ventana`: la barra flotante y la ventana completa de FlashFind.
+//! Con Windows arranca escondida, con su icono junto al reloj; abierto desde
+//! su icono (anclado o en el menú Inicio) muestra la ventana completa.
+//! Ctrl+Shift+K muestra la barra y Ctrl+Alt+Shift+K la ventana completa maximizada.
 //! Busca a través del servicio, que es el que lee el disco.
 //!
 //! Desarrollado por Ing. Víctor Maldonado.
@@ -74,7 +75,7 @@ fn main() -> ExitCode {
 const ESPERA_AL_SALIR: Duration = Duration::from_secs(15);
 
 /// Si ya hay un FlashFind abierto, esta copia no sigue: si se abrió a mano,
-/// antes le pide que muestre la barra. En prueba no se mira: nunca se
+/// antes le pide que muestre la ventana completa. En prueba no se mira: nunca se
 /// despierta la copia real.
 fn ser_la_unica(orden: Orden) -> Option<Option<Unica>> {
     if prueba::sin_foco() {
@@ -82,15 +83,15 @@ fn ser_la_unica(orden: Orden) -> Option<Option<Unica>> {
     }
     match unica::tomar(unica::NOMBRE) {
         Ok(Arranque::Primera(unica)) => {
-            // Abierto a mano: la barra se muestra al momento (con Windows, no).
+            // Abierto a mano: la ventana completa al momento (con Windows, nada).
             if orden == Orden::Abrir {
-                unica.pedir_al_arrancar(unica::Pedido::Mostrar);
+                unica.pedir_al_arrancar(unica::Pedido::AbrirCompleta);
             }
             Some(Some(unica))
         }
         Ok(Arranque::YaAbierta) => {
             if orden == Orden::Abrir {
-                unica::pedir(unica::NOMBRE, unica::Pedido::Mostrar);
+                unica::pedir(unica::NOMBRE, unica::Pedido::AbrirCompleta);
             }
             None
         }
@@ -102,13 +103,8 @@ fn ser_la_unica(orden: Orden) -> Option<Option<Unica>> {
     }
 }
 
-fn arrancar(
-    canal: Canal,
-    mut recibir: UnboundedReceiver<Senal>,
-    unica: Option<Unica>,
-    cx: &mut App,
-) -> Result<(), String> {
-    let mut escritorio = Escritorio::preparar(&canal, unica)?;
+fn arrancar(canal: Canal, recibir: UnboundedReceiver<Senal>, unica: Option<Unica>, cx: &mut App) -> Result<(), String> {
+    let escritorio = Escritorio::preparar(&canal, unica)?;
     let c = canal.clone();
     let contestar = move |n, r| c.mandar(Senal::Contestacion(Destino::Barra, n, r));
     let trabajador = Trabajador::lanzar(trabajador::al_servicio(), contestar)
@@ -118,20 +114,7 @@ fn arrancar(
         .map_err(|e| format!("No se pudo preparar los iconos: {e}"))?;
 
     let lugar = lugar_inicial(cx);
-    // Solo en desarrollo: con un texto de prueba la barra arranca a la vista.
-    if let Some(texto) = prueba::texto() {
-        canal.mandar(if prueba::completa() {
-            Senal::VerTodos(Some((texto, prueba::filtros_de_prueba())))
-        } else {
-            Senal::Mostrar
-        });
-        if prueba::atajo().is_some() {
-            canal.mandar(Senal::CambiarAtajo(sistema::atajo::Cual::Barra));
-        }
-        if prueba::configuracion().is_some() {
-            canal.mandar(Senal::Configuracion);
-        }
-    }
+    abrir_lo_de_prueba(&canal);
     let compartido = cx.new(|_| Compartido::nuevo(iconos, canal.clone()));
     // El tema elegido, antes de abrir cualquier ventana.
     let apariencia = compartido.read(cx).ajustes.elegido().apariencia;
@@ -143,17 +126,38 @@ fn arrancar(
     })
     .map_err(|e| format!("No se pudo crear la barra: {e}"))?;
 
-    let mut ventanas = Ventanas::nuevas(barra, compartido, canal);
+    let ventanas = Ventanas::nuevas(barra, compartido, canal);
+    atender(escritorio, ventanas, recibir, cx);
+    Ok(())
+}
+
+/// Solo en desarrollo: con un texto de prueba la barra (o lo que se pida)
+/// arranca a la vista.
+fn abrir_lo_de_prueba(canal: &Canal) {
+    let Some(texto) = prueba::texto() else { return };
+    canal.mandar(if prueba::completa() {
+        Senal::VerTodos(Some((texto, prueba::filtros_de_prueba())))
+    } else {
+        Senal::Mostrar
+    });
+    if prueba::atajo().is_some() {
+        canal.mandar(Senal::CambiarAtajo(sistema::atajo::Cual::Barra));
+    }
+    if prueba::configuracion().is_some() {
+        canal.mandar(Senal::Configuracion);
+    }
+}
+
+/// El atajo, el icono y la copia única viven mientras se atienda.
+fn atender(mut escritorio: Escritorio, mut ventanas: Ventanas, mut recibir: UnboundedReceiver<Senal>, cx: &mut App) {
     cx.spawn(async move |cx| {
         escritorio.publicar(&ventanas, cx);
         escritorio.avisar_al_arrancar(&mut ventanas, cx);
-        // El atajo, el icono y la copia única viven mientras se atienda.
         while let Some(senal) = recibir.next().await {
             escritorio.atender(senal, &mut ventanas, cx);
         }
     })
     .detach();
-    Ok(())
 }
 
 /// Donde la dejó el usuario, si esa esquina sigue en alguna pantalla (se

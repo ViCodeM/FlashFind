@@ -25,12 +25,7 @@ impl Escritorio {
     pub fn preparar(canal: &Canal, unica: Option<Unica>) -> Result<Self, String> {
         if let Some(unica) = &unica {
             let c = canal.clone();
-            unica.escuchar(move |pedido| {
-                c.mandar(match pedido {
-                    Pedido::Mostrar => Senal::Mostrar,
-                    Pedido::Salir => Senal::Salir,
-                })
-            });
+            unica.escuchar(move |pedido| c.mandar(senal_de_otra_copia(pedido)));
         }
         let c = canal.clone();
         let mut atajo = Atajo::nuevo(move |id| c.mandar(Senal::AtajoPulsado(id)))?;
@@ -107,6 +102,16 @@ fn tomar_al_arrancar(atajo: &mut Atajo, cual: Cual) -> Option<String> {
         let _ = atajo.cambiar(cual, fabrica);
     }
     Some(motivo)
+}
+
+/// Lo que pide otra copia de FlashFind que se abrió y se va a cerrar.
+fn senal_de_otra_copia(pedido: Pedido) -> Senal {
+    match pedido {
+        // Desde el icono anclado o el menú Inicio: la ventana completa (Victor,
+        // 2026-12-07); la barra flotante queda para el atajo.
+        Pedido::AbrirCompleta => Senal::VerTodos(None),
+        Pedido::Salir => Senal::Salir,
+    }
 }
 
 fn senal_de(pedido: bandeja::Pedido) -> Senal {

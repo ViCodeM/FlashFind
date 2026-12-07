@@ -10,7 +10,15 @@ use flashfind_protocolo::{
     recibir,
 };
 
+use crate::administracion::{Administrador, administrar};
 use crate::avisos::Repartidor;
+
+/// Lo que hace falta para atender cualquier tipo de conexión.
+pub struct Partes {
+    pub buscador: Box<dyn Buscador>,
+    pub avisos: std::sync::Arc<Repartidor>,
+    pub administrador: Box<dyn Administrador>,
+}
 
 /// Quien contesta las búsquedas. El servicio usa el [`Indexador`]; las
 /// pruebas, uno falso.
@@ -30,17 +38,19 @@ impl Buscador for Indexador {
 }
 
 /// Devuelve cuando el cliente cierra (eso no es error) o cuando algo falla.
-pub fn atender(mut conexion: impl Read + Write, buscador: &dyn Buscador, avisos: &Repartidor) -> io::Result<()> {
+/// `puede_cambiar`: si quien se conectó está frente al equipo.
+pub fn atender(mut conexion: impl Read + Write, partes: &Partes, puede_cambiar: bool) -> io::Result<()> {
     let saludo: Saludo = recibir(&mut conexion, TOPE_DEL_CLIENTE)?;
-    let bienvenida = Bienvenida { version: VERSION, entradas: buscador.entradas() };
+    let bienvenida = Bienvenida { version: VERSION, entradas: partes.buscador.entradas() };
     enviar(&mut conexion, &bienvenida, TOPE_DEL_SERVICIO)?;
     if saludo.version != VERSION {
         // El cliente ve la versión en la bienvenida y sabe por qué se cerró.
         return Ok(());
     }
     let resultado = match saludo.tipo {
-        TipoConexion::Consultas => contestar(&mut conexion, buscador),
-        TipoConexion::Avisos => empujar_avisos(&mut conexion, avisos),
+        TipoConexion::Consultas => contestar(&mut conexion, partes.buscador.as_ref()),
+        TipoConexion::Avisos => empujar_avisos(&mut conexion, &partes.avisos),
+        TipoConexion::Indice => administrar(&mut conexion, partes.administrador.as_ref(), puede_cambiar),
     };
     match resultado {
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof || e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
@@ -69,9 +79,10 @@ mod pruebas {
     use std::sync::Arc;
     use std::thread;
 
-    use flashfind_protocolo::{Aviso, Direccion, Orden, Pagina};
+    use flashfind_protocolo::{Aviso, Direccion, Orden, Pagina, PedidoIndice, RespuestaIndice};
 
     use super::*;
+    use crate::administracion::pruebas::Anota;
 
     /// Una punta de un tubo de dos sentidos, en memoria.
     struct Punta(PipeReader, PipeWriter);
@@ -132,8 +143,12 @@ mod pruebas {
 
     fn servir(repartidor: &Arc<Repartidor>) -> (Punta, thread::JoinHandle<io::Result<()>>) {
         let (cliente, servicio) = tubo();
-        let repartidor = Arc::clone(repartidor);
-        (cliente, thread::spawn(move || atender(servicio, &Eco, &repartidor)))
+        let partes = Partes {
+            buscador: Box::new(Eco),
+            avisos: Arc::clone(repartidor),
+            administrador: Box::new(Anota::default()),
+        };
+        (cliente, thread::spawn(move || atender(servicio, &partes, true)))
     }
 
     fn saludar(cliente: &mut Punta, version: u16, tipo: TipoConexion) -> Bienvenida {
@@ -186,5 +201,14 @@ mod pruebas {
         for cliente in [&mut uno, &mut dos] {
             assert_eq!(recibir::<Aviso>(cliente, TOPE_DEL_SERVICIO).unwrap(), Aviso::IndiceAlDia { entradas: 9 });
         }
+    }
+
+    #[test]
+    fn la_conexion_de_indice_contesta_su_estado() {
+        let (mut cliente, _) = servir(&Arc::new(Repartidor::default()));
+        saludar(&mut cliente, VERSION, TipoConexion::Indice);
+        enviar(&mut cliente, &PedidoIndice::Estado, TOPE_DEL_CLIENTE).unwrap();
+        let respuesta: RespuestaIndice = recibir(&mut cliente, TOPE_DEL_SERVICIO).unwrap();
+        assert!(matches!(respuesta, RespuestaIndice::Estado(e) if e.puede_cambiar && e.entradas == 5));
     }
 }
