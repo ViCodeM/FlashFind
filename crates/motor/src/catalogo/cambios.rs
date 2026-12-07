@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
-use super::{NO_EN_BASE, Registro, Volumen, VolumenId};
+use super::VolumenId;
+use super::volumen::{NO_EN_BASE, Vista, Volumen};
 use crate::indice::{Base, ConstructorCapa, Entradas, IdEntrada, Indice, RutaEnCapa};
 
 /// Ninguna ruta real es tan honda: subir más que esto es un ciclo.
@@ -31,7 +32,6 @@ pub(super) fn armar_capa(base: Arc<Base>, volumenes: &[Volumen], tocados: &mut V
         capa: ConstructorCapa::nuevo(base.len(), separador),
         carpetas: FxHashMap::default(),
         ruta: String::new(),
-        ruta_min: String::new(),
     };
     for (volumen, clave) in armador.tapar(tocados) {
         armador.traer(volumen, clave);
@@ -56,7 +56,6 @@ struct Armador<'a> {
     /// Carpetas ya resueltas: dónde quedó su ruta, o `None` si no llega a la raíz.
     carpetas: FxHashMap<(VolumenId, u64), Option<RutaEnCapa>>,
     ruta: String,
-    ruta_min: String,
 }
 
 /// Lo que se sabe de una carpeta al subir hacia la raíz.
@@ -87,15 +86,15 @@ impl<'a> Armador<'a> {
         candidatos
     }
 
-    fn vigente_en_base(&self, registro: &Registro) -> bool {
+    fn vigente_en_base(&self, registro: &Vista) -> bool {
         registro.id_base != NO_EN_BASE && !self.capa.quitado(registro.id_base)
     }
 
     /// Pone en la capa la versión de ahora, si sigue colgando de la raíz.
     fn traer(&mut self, volumen: VolumenId, clave: u64) {
         let volumenes: &'a [Volumen] = self.volumenes;
-        let Some(r) = volumenes[volumen].entradas.get(&clave) else { return };
-        if self.vigente_en_base(r) {
+        let Some(r) = volumenes[volumen].ver(Some(self.base), clave) else { return };
+        if self.vigente_en_base(&r) {
             return;
         }
         let Some(carpeta) = self.carpeta(volumen, r.padre) else { return };
@@ -106,17 +105,19 @@ impl<'a> Armador<'a> {
             (true, NO_EN_BASE) => 0,
             (true, id) => self.base.tamano[id as usize],
         };
-        self.capa.agregar(&r.nombre, carpeta, r.es_carpeta, tamano, r.modificado);
+        self.capa.agregar(r.nombre, carpeta, r.es_carpeta, tamano, r.modificado);
     }
 
     /// La ruta de la carpeta `clave`: sube hasta algo conocido (la raíz, una
     /// carpeta de la base que sigue igual o una ya resuelta) y baja armándola.
     fn carpeta(&mut self, volumen: VolumenId, clave: u64) -> Option<RutaEnCapa> {
-        let entradas = &self.volumenes[volumen].entradas;
+        let (base, v): (&'a Base, &'a Volumen) = (self.base, &self.volumenes[volumen]);
         let mut cadena = Vec::new();
         let mut ruta = self.subir(volumen, clave, &mut cadena);
         for &abajo in cadena.iter().rev() {
-            ruta = ruta.map(|padre| self.capa.ruta_dentro(padre, &entradas[&abajo].nombre));
+            // Las de la cadena existen: se vieron al subir.
+            let nombre = v.ver(Some(base), abajo).map_or("", |r| r.nombre);
+            ruta = ruta.map(|padre| self.capa.ruta_dentro(padre, nombre));
             self.carpetas.insert((volumen, abajo), ruta);
         }
         ruta
@@ -146,15 +147,14 @@ impl<'a> Armador<'a> {
     fn paso(&mut self, volumen: VolumenId, clave: u64) -> Paso {
         let v: &'a Volumen = &self.volumenes[volumen];
         if clave == v.clave_raiz {
-            return Paso::Llega(self.capa.ruta_conocida(&v.raiz, &v.raiz.to_lowercase(), &v.raiz));
+            return Paso::Llega(self.capa.ruta_conocida(&v.raiz, &v.raiz));
         }
-        let Some(r) = v.entradas.get(&clave).filter(|r| r.es_carpeta) else { return Paso::NoLlega };
-        if !self.vigente_en_base(r) {
+        let Some(r) = v.ver(Some(self.base), clave).filter(|r| r.es_carpeta) else { return Paso::NoLlega };
+        if !self.vigente_en_base(&r) {
             return Paso::Subir(r.padre);
         }
-        self.base.escribir_ruta(r.id_base, false, &mut self.ruta);
-        self.base.escribir_ruta(r.id_base, true, &mut self.ruta_min);
-        Paso::Llega(self.capa.ruta_conocida(&self.ruta, &self.ruta_min, &v.raiz))
+        self.base.escribir_ruta(r.id_base, &mut self.ruta);
+        Paso::Llega(self.capa.ruta_conocida(&self.ruta, &v.raiz))
     }
 }
 

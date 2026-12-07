@@ -5,7 +5,8 @@ use flashfind_dominio::{Ambito, Condicion, Consulta, ErrorConsulta, Expresion, O
 use memchr::memmem::Finder;
 use regex::{Regex, RegexBuilder};
 
-use crate::indice::{Entradas, IdEntrada};
+use crate::indice::{Entradas, IdEntrada, juntar};
+use crate::minusculas::{agregar_minusculas, en_minusculas, minusculas};
 
 pub(super) struct Filtro {
     raiz: Option<Nodo>,
@@ -31,14 +32,47 @@ enum Hoja {
     Tipo(TipoEntrada),
 }
 
-/// Lo que se va sabiendo de una entrada mientras se evalúa; la ruta solo se
-/// arma si alguna condición la pide.
+/// Espacio de trabajo de un hilo, reutilizado entrada tras entrada: ahí se
+/// arma la ruta y se pasan a minúsculas los textos, sin pedir memoria nueva.
+#[derive(Default)]
+pub(super) struct Espacio {
+    ruta: String,
+    nombre: String,
+    /// La última carpeta armada (ya en minúsculas si la búsqueda las usa).
+    /// En orden de ruta las entradas vecinas comparten carpeta: así se arma
+    /// una vez y no una por archivo.
+    carpeta: String,
+    carpeta_de: Option<u64>,
+    /// La carpeta tal cual, antes de pasarla a minúsculas.
+    tal_cual: String,
+}
+
+impl Espacio {
+    /// Deja lista en `carpeta` la que contiene a `id`, si no es la de antes.
+    fn tener_carpeta<E: Entradas + ?Sized>(&mut self, indice: &E, id: IdEntrada, en_minusculas: bool) {
+        let clave = indice.carpeta_de(id);
+        if self.carpeta_de == Some(clave) {
+            return;
+        }
+        if en_minusculas {
+            indice.escribir_carpeta(id, &mut self.tal_cual);
+            minusculas(&self.tal_cual, &mut self.carpeta);
+        } else {
+            indice.escribir_carpeta(id, &mut self.carpeta);
+        }
+        self.carpeta_de = Some(clave);
+    }
+}
+
+/// Lo que se va sabiendo de una entrada mientras se evalúa; la ruta y las
+/// minúsculas solo se sacan si alguna condición las pide.
 struct Candidato<'a, E: ?Sized> {
     indice: &'a E,
     id: IdEntrada,
     minusculas: bool,
-    ruta: &'a mut String,
+    espacio: &'a mut Espacio,
     ruta_lista: bool,
+    nombre_listo: bool,
 }
 
 impl<E: Entradas + ?Sized> Candidato<'_, E> {
@@ -46,17 +80,36 @@ impl<E: Entradas + ?Sized> Candidato<'_, E> {
     /// (las expresiones regulares también ignoran mayúsculas en ese caso).
     fn texto(&mut self, ambito: Ambito) -> &str {
         match ambito {
-            Ambito::Nombre => self.indice.nombre_en(self.id, self.minusculas),
+            Ambito::Nombre if self.minusculas => self.nombre_en_minusculas(),
+            Ambito::Nombre => self.indice.nombre(self.id),
             Ambito::Ruta => self.ruta(),
         }
     }
 
+    fn nombre_en_minusculas(&mut self) -> &str {
+        if !self.nombre_listo {
+            minusculas(self.indice.nombre(self.id), &mut self.espacio.nombre);
+            self.nombre_listo = true;
+        }
+        &self.espacio.nombre
+    }
+
     fn ruta(&mut self) -> &str {
         if !self.ruta_lista {
-            self.indice.escribir_ruta(self.id, self.minusculas, self.ruta);
+            let e = &mut *self.espacio;
+            e.tener_carpeta(self.indice, self.id, self.minusculas);
+            e.ruta.clear();
+            e.ruta.push_str(&e.carpeta);
+            let nombre = self.indice.nombre(self.id);
+            if self.minusculas {
+                juntar(&mut e.ruta, "", self.indice.separador());
+                agregar_minusculas(nombre, &mut e.ruta);
+            } else {
+                juntar(&mut e.ruta, nombre, self.indice.separador());
+            }
             self.ruta_lista = true;
         }
-        self.ruta
+        &self.espacio.ruta
     }
 }
 
@@ -68,10 +121,10 @@ impl Filtro {
         Ok(Self { raiz, frase, minusculas: !opciones.distinguir_mayusculas })
     }
 
-    /// `ruta` es un espacio de trabajo reutilizable por hilo.
-    pub fn coincide<E: Entradas + ?Sized>(&self, indice: &E, id: IdEntrada, ruta: &mut String) -> bool {
+    pub fn coincide<E: Entradas + ?Sized>(&self, indice: &E, id: IdEntrada, espacio: &mut Espacio) -> bool {
         let Some(raiz) = &self.raiz else { return true };
-        let mut candidato = Candidato { indice, id, minusculas: self.minusculas, ruta, ruta_lista: false };
+        let mut candidato =
+            Candidato { indice, id, minusculas: self.minusculas, espacio, ruta_lista: false, nombre_listo: false };
         raiz.evaluar(&mut candidato)
     }
 
@@ -140,9 +193,7 @@ impl Hoja {
             Hoja::Fecha(rango) => rango.contiene(c.indice.modificado(c.id)),
             Hoja::Tipo(TipoEntrada::Carpeta) => c.indice.es_carpeta(c.id),
             Hoja::Tipo(TipoEntrada::Archivo) => !c.indice.es_carpeta(c.id),
-            Hoja::Extension(lista) => {
-                extension(c.indice.nombre_en(c.id, true)).is_some_and(|e| lista.iter().any(|x| x == e))
-            }
+            Hoja::Extension(lista) => extension(c.nombre_en_minusculas()).is_some_and(|e| lista.iter().any(|x| x == e)),
             Hoja::Texto { aguja, ambito, palabra } => contiene(c.texto(*ambito).as_bytes(), aguja, *palabra),
             Hoja::Patron { regex, ambito } => regex.is_match(c.texto(*ambito)),
         }
@@ -223,7 +274,7 @@ impl Preparador {
 
     fn aguja(&self, texto: &str, ambito: Ambito) -> String {
         let texto = self.separadores(texto, ambito);
-        if self.opciones.distinguir_mayusculas { texto } else { texto.to_lowercase() }
+        if self.opciones.distinguir_mayusculas { texto } else { en_minusculas(&texto) }
     }
 
     /// En rutas, `/` y `\` valen lo mismo: se usa el del sistema.

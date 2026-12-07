@@ -4,12 +4,15 @@
 
 mod arbol;
 mod capa;
+#[cfg(test)]
 mod constructor;
 
 use std::ops::Range;
 use std::sync::Arc;
 
+pub(crate) use arbol::{Crudas, armar};
 pub(crate) use capa::{Capa, ConstructorCapa, RutaEnCapa};
+#[cfg(test)]
 pub(crate) use constructor::ConstructorIndice;
 
 use crate::texto_en_bloque::TextoEnBloque;
@@ -19,25 +22,37 @@ pub type IdEntrada = u32;
 pub(crate) const SIN_PADRE: u32 = u32::MAX;
 /// Padre desconocido mientras se arma: la entrada no entra al índice.
 pub(crate) const HUERFANA: u32 = u32::MAX - 1;
-const SIN_RUTA: u32 = u32::MAX;
+/// La carpeta de una entrada que no está en ninguna (la raíz de un volumen).
+pub(crate) const SIN_CARPETA: u64 = u64::MAX;
 
 /// Lo que la búsqueda necesita leer de una entrada, venga de la base o de
 /// la capa de cambios.
 pub(crate) trait Entradas: Sync {
-    fn nombre_en(&self, id: IdEntrada, minusculas: bool) -> &str;
+    /// Tal cual: las minúsculas se sacan al vuelo (ver `minusculas`).
+    fn nombre(&self, id: IdEntrada) -> &str;
+    /// Qué carpeta la contiene, como un número: dos entradas con el mismo
+    /// número están en la misma carpeta ([`SIN_CARPETA`] en las raíces).
+    fn carpeta_de(&self, id: IdEntrada) -> u64;
+    /// Deja en `destino` la ruta de la carpeta que la contiene.
+    fn escribir_carpeta(&self, id: IdEntrada, destino: &mut String);
+    fn separador(&self) -> char;
     /// Deja en `destino` la ruta completa de la entrada.
-    fn escribir_ruta(&self, id: IdEntrada, minusculas: bool, destino: &mut String);
+    fn escribir_ruta(&self, id: IdEntrada, destino: &mut String) {
+        self.escribir_carpeta(id, destino);
+        juntar(destino, self.nombre(id), self.separador());
+    }
     fn tamano(&self, id: IdEntrada) -> u64;
     fn modificado(&self, id: IdEntrada) -> i64;
     fn es_carpeta(&self, id: IdEntrada) -> bool;
 }
 
 /// Lo que una vista necesita para pintar una fila.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fila<'a> {
     pub nombre: &'a str,
-    /// Carpeta que lo contiene; vacío en la raíz de un volumen.
-    pub carpeta: &'a str,
+    /// Carpeta que lo contiene; vacío en la raíz de un volumen. Se arma al
+    /// pedir la fila: el índice no guarda rutas.
+    pub carpeta: String,
     pub es_carpeta: bool,
     pub tamano: u64,
     pub modificado: i64,
@@ -92,7 +107,7 @@ impl Indice {
 
     pub fn ruta_completa(&self, id: IdEntrada) -> String {
         let mut ruta = String::new();
-        self.escribir_ruta(id, false, &mut ruta);
+        self.escribir_ruta(id, &mut ruta);
         ruta
     }
 
@@ -111,9 +126,9 @@ impl Indice {
         inicio..inicio + self.capa.len() as IdEntrada
     }
 
-    /// Ruta completa partida en sus nombres, en minúsculas y tal cual, desde
-    /// la raíz del volumen. Compararlas así da el mismo orden que la base.
-    pub(crate) fn partes_de_ruta(&self, id: IdEntrada) -> Vec<(&str, &str)> {
+    /// Ruta completa partida en sus nombres, desde la raíz del volumen.
+    /// Compararlas con `comparar_nombres` da el mismo orden que la base.
+    pub(crate) fn partes_de_ruta(&self, id: IdEntrada) -> Vec<&str> {
         match self.en_capa(id) {
             Some(j) => self.capa.partes_de_ruta(j),
             None => self.base.partes_de_ruta(id),
@@ -122,18 +137,26 @@ impl Indice {
 }
 
 impl Entradas for Indice {
-    fn nombre_en(&self, id: IdEntrada, minusculas: bool) -> &str {
+    fn nombre(&self, id: IdEntrada) -> &str {
         match self.en_capa(id) {
-            Some(j) => self.capa.nombre_en(j, minusculas),
-            None => self.base.nombre_en(id, minusculas),
+            Some(j) => self.capa.nombre(j),
+            None => self.base.nombre(id),
         }
     }
 
-    fn escribir_ruta(&self, id: IdEntrada, minusculas: bool, destino: &mut String) {
+    fn carpeta_de(&self, id: IdEntrada) -> u64 {
+        self.en_capa(id).map_or_else(|| self.base.carpeta_de(id), |j| self.capa.carpeta_de(j))
+    }
+
+    fn escribir_carpeta(&self, id: IdEntrada, destino: &mut String) {
         match self.en_capa(id) {
-            Some(j) => self.capa.escribir_ruta(j, minusculas, destino),
-            None => self.base.escribir_ruta(id, minusculas, destino),
+            Some(j) => self.capa.escribir_carpeta(j, destino),
+            None => self.base.escribir_carpeta(id, destino),
         }
+    }
+
+    fn separador(&self) -> char {
+        self.base.separador
     }
 
     fn tamano(&self, id: IdEntrada) -> u64 {
@@ -155,7 +178,6 @@ impl Entradas for Indice {
 #[derive(Debug)]
 pub(crate) struct Base {
     pub(crate) nombres: TextoEnBloque,
-    pub(crate) nombres_min: TextoEnBloque,
     pub(crate) padre: Vec<u32>,
     pub(crate) tamano: Vec<u64>,
     pub(crate) modificado: Vec<i64>,
@@ -166,10 +188,7 @@ pub(crate) struct Base {
     pub(crate) clave: Vec<u64>,
     /// Id de la raíz de cada volumen, en el orden del catálogo.
     pub(crate) raiz_de_volumen: Vec<u32>,
-    /// Ruta completa de cada carpeta (las de archivos se arman al vuelo).
-    rutas: TextoEnBloque,
-    rutas_min: TextoEnBloque,
-    ruta_de: Vec<u32>,
+    /// Sin rutas guardadas: se arman al vuelo subiendo por `padre`.
     separador: char,
 }
 
@@ -180,9 +199,11 @@ impl Base {
 
     pub fn fila(&self, id: IdEntrada) -> Fila<'_> {
         let i = id as usize;
+        let mut carpeta = String::new();
+        self.escribir_carpeta(id, &mut carpeta);
         Fila {
             nombre: self.nombres.obtener(id),
-            carpeta: self.ruta_padre(id, false),
+            carpeta,
             es_carpeta: self.carpeta[i],
             tamano: self.tamano[i],
             modificado: self.modificado[i],
@@ -191,11 +212,7 @@ impl Base {
 
     pub fn bytes_en_memoria(&self) -> usize {
         let n = self.padre.capacity();
-        self.nombres.bytes()
-            + self.nombres_min.bytes()
-            + self.rutas.bytes()
-            + self.rutas_min.bytes()
-            + n * (size_of::<u32>() * 3 + size_of::<u64>() * 2 + size_of::<i64>() + size_of::<bool>())
+        self.nombres.bytes() + n * (size_of::<u32>() * 2 + size_of::<u64>() * 2 + size_of::<i64>() + size_of::<bool>())
     }
 
     /// La entrada y todo lo que contiene: en preorden es un tramo seguido que
@@ -206,11 +223,11 @@ impl Base {
         id..fin as IdEntrada
     }
 
-    fn partes_de_ruta(&self, id: IdEntrada) -> Vec<(&str, &str)> {
+    fn partes_de_ruta(&self, id: IdEntrada) -> Vec<&str> {
         let mut partes = Vec::new();
         let mut actual = id;
         loop {
-            partes.push((self.nombres_min.obtener(actual), self.nombres.obtener(actual)));
+            partes.push(self.nombres.obtener(actual));
             match self.padre[actual as usize] {
                 SIN_PADRE => break,
                 padre => actual = padre,
@@ -220,26 +237,38 @@ impl Base {
         partes
     }
 
-    fn ruta_padre(&self, id: IdEntrada, minusculas: bool) -> &str {
+    /// Agrega a `destino` la ruta de `id`: primero la de su padre.
+    fn agregar_ruta(&self, id: IdEntrada, destino: &mut String) {
         let padre = self.padre[id as usize];
-        if padre == SIN_PADRE {
-            return "";
+        if padre != SIN_PADRE {
+            self.agregar_ruta(padre, destino);
         }
-        let posicion = self.ruta_de[padre as usize];
-        debug_assert_ne!(posicion, SIN_RUTA, "el padre siempre es carpeta");
-        if minusculas { self.rutas_min.obtener(posicion) } else { self.rutas.obtener(posicion) }
+        juntar(destino, self.nombres.obtener(id), self.separador);
     }
 }
 
 impl Entradas for Base {
-    fn nombre_en(&self, id: IdEntrada, minusculas: bool) -> &str {
-        if minusculas { self.nombres_min.obtener(id) } else { self.nombres.obtener(id) }
+    fn nombre(&self, id: IdEntrada) -> &str {
+        self.nombres.obtener(id)
     }
 
-    fn escribir_ruta(&self, id: IdEntrada, minusculas: bool, destino: &mut String) {
+    fn carpeta_de(&self, id: IdEntrada) -> u64 {
+        match self.padre[id as usize] {
+            SIN_PADRE => SIN_CARPETA,
+            padre => u64::from(padre),
+        }
+    }
+
+    fn escribir_carpeta(&self, id: IdEntrada, destino: &mut String) {
         destino.clear();
-        let base = self.ruta_padre(id, minusculas);
-        unir_ruta(base, self.nombre_en(id, minusculas), self.separador, destino);
+        let padre = self.padre[id as usize];
+        if padre != SIN_PADRE {
+            self.agregar_ruta(padre, destino);
+        }
+    }
+
+    fn separador(&self) -> char {
+        self.separador
     }
 
     fn tamano(&self, id: IdEntrada) -> u64 {
@@ -258,7 +287,12 @@ impl Entradas for Base {
 /// `base` + separador + `nombre`, sin duplicar el separador (raíz `/`).
 pub(crate) fn unir_ruta(base: &str, nombre: &str, separador: char, destino: &mut String) {
     destino.push_str(base);
-    if !base.is_empty() && !base.ends_with(separador) {
+    juntar(destino, nombre, separador);
+}
+
+/// Agrega `nombre` a la ruta que ya está en `destino`, con separador si hace falta.
+pub(crate) fn juntar(destino: &mut String, nombre: &str, separador: char) {
+    if !destino.is_empty() && !destino.ends_with(separador) {
         destino.push(separador);
     }
     destino.push_str(nombre);

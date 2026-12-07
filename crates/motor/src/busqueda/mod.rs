@@ -40,9 +40,9 @@ pub fn buscar(indice: &Indice, peticion: &Peticion) -> Result<Resultados, ErrorC
         frase: filtro.frase(),
         minusculas: filtro.en_minusculas(),
     };
-    let mut ruta = String::new();
-    let de_capa: Vec<IdEntrada> = indice.capa_ids().filter(|&id| filtro.coincide(indice, id, &mut ruta)).collect();
-    let coincide = |id, ruta: &mut String| !capa.quitado(id) && filtro.coincide(base, id, ruta);
+    let mut espacio = filtro::Espacio::default();
+    let de_capa: Vec<IdEntrada> = indice.capa_ids().filter(|&id| filtro.coincide(indice, id, &mut espacio)).collect();
+    let coincide = |id, espacio: &mut filtro::Espacio| !capa.quitado(id) && filtro.coincide(base, id, espacio);
 
     let (total, ids) = if de_capa.is_empty() {
         orden::pagina_de_base(base, &criterio, coincide, peticion.desde, peticion.cuantos)
