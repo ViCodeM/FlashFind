@@ -6,7 +6,11 @@ pub mod disco;
 #[cfg(windows)]
 pub mod expulsion;
 mod fuentes;
+#[cfg(windows)]
+pub mod red;
 pub mod rutas;
 mod unidades;
+#[cfg(windows)]
+pub mod usuario;
 
 pub use fuentes::{TipoFuente, destino, todas_las_unidades};

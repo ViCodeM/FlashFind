@@ -59,7 +59,7 @@ fn consola() -> Result<String, String> {
     let esperar_enter = move || {
         println!("Pulsa Enter para detenerlo.");
         let _ = std::io::stdin().read_line(&mut String::new());
-        let _ = parar.send(());
+        let _ = parar.send(flashfind_servicio::trabajo::Orden::Parar);
     };
     flashfind_servicio::trabajo::trabajar(&al_parar, &registro, || {
         std::thread::spawn(esperar_enter);

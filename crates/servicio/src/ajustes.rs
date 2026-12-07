@@ -1,4 +1,5 @@
-//! Qué indexa el servicio: las unidades apagadas y las carpetas excluidas.
+//! Qué indexa el servicio: las unidades apagadas, las carpetas excluidas y
+//! las carpetas de red.
 //! Viven junto al índice, en la carpeta privada del servicio; solo él las
 //! escribe. De fábrica no hay archivo y se indexa todo.
 
@@ -12,7 +13,9 @@ const ARCHIVO: &str = "indice.conf";
 const RELEER: &str = "releer";
 const SIN_UNIDAD: &str = "sin-unidad ";
 const EXCLUIDA: &str = "excluida ";
+const RED: &str = "red ";
 const EXCLUIDAS_MAXIMAS: usize = 256;
+const DE_RED_MAXIMAS: usize = 64;
 const LARGO_MAXIMO: usize = 1_024;
 
 pub struct ArchivoAjustes {
@@ -33,6 +36,8 @@ impl ArchivoAjustes {
                 ajustes.sin_unidades.extend(letra.chars().next());
             } else if let Some(ruta) = linea.strip_prefix(EXCLUIDA) {
                 ajustes.excluidas.push(ruta.to_string());
+            } else if let Some(ruta) = linea.strip_prefix(RED) {
+                ajustes.red.push(ruta.to_string());
             }
         }
         ajustes
@@ -41,7 +46,8 @@ impl ArchivoAjustes {
     pub fn guardar(&self, ajustes: &AjustesIndice) -> io::Result<()> {
         let unidades = ajustes.sin_unidades.iter().map(|l| format!("{SIN_UNIDAD}{l}\n"));
         let carpetas = ajustes.excluidas.iter().map(|r| format!("{EXCLUIDA}{r}\n"));
-        std::fs::write(self.carpeta.join(ARCHIVO), unidades.chain(carpetas).collect::<String>())
+        let de_red = ajustes.red.iter().map(|r| format!("{RED}{r}\n"));
+        std::fs::write(self.carpeta.join(ARCHIVO), unidades.chain(carpetas).chain(de_red).collect::<String>())
     }
 
     /// Pide que al arrancar se lea el disco desde cero.
@@ -75,18 +81,44 @@ pub fn validar(ajustes: AjustesIndice, unidades: &[char]) -> Result<AjustesIndic
     if !unidades.is_empty() && unidades.iter().all(|u| sin_unidades.contains(u)) {
         return Err("Deja al menos una unidad para buscar".into());
     }
-    if ajustes.excluidas.len() > EXCLUIDAS_MAXIMAS {
-        return Err(format!("Son muchas carpetas excluidas (el tope es {EXCLUIDAS_MAXIMAS})"));
+    let excluidas = sin_repetir(ajustes.excluidas, EXCLUIDAS_MAXIMAS, "carpetas excluidas", carpeta_valida)?;
+    let red = sin_repetir(ajustes.red, DE_RED_MAXIMAS, "carpetas de red", carpeta_de_red)?;
+    sin_unidades.sort_unstable();
+    Ok(AjustesIndice { sin_unidades, excluidas, red })
+}
+
+/// Cada ruta en limpio y una sola vez (sin importar mayúsculas).
+fn sin_repetir(
+    rutas: Vec<String>,
+    tope: usize,
+    que: &str,
+    limpiar: fn(&str) -> Result<String, String>,
+) -> Result<Vec<String>, String> {
+    if rutas.len() > tope {
+        return Err(format!("Son muchas {que} (el tope es {tope})"));
     }
-    let mut excluidas: Vec<String> = Vec::new();
-    for ruta in ajustes.excluidas {
-        let ruta = carpeta_valida(&ruta)?;
-        if !excluidas.iter().any(|e| e.eq_ignore_ascii_case(&ruta)) {
-            excluidas.push(ruta);
+    let mut limpias: Vec<String> = Vec::new();
+    for ruta in rutas {
+        let ruta = limpiar(&ruta)?;
+        if !limpias.iter().any(|e| e.eq_ignore_ascii_case(&ruta)) {
+            limpias.push(ruta);
         }
     }
-    sin_unidades.sort_unstable();
-    Ok(AjustesIndice { sin_unidades, excluidas })
+    Ok(limpias)
+}
+
+/// `\\servidor\carpeta\algo\` → `\\servidor\carpeta\algo`: al menos servidor
+/// y carpeta compartida, sin `..`.
+fn carpeta_de_red(ruta: &str) -> Result<String, String> {
+    let ruta = ruta.trim().trim_end_matches(['\\', '/']).replace('/', "\\");
+    let partes: Vec<&str> = ruta.strip_prefix(r"\\").map(|r| r.split('\\').collect()).unwrap_or_default();
+    let buenas = partes.len() >= 2 && partes.iter().all(|p| !p.is_empty() && *p != "." && *p != "..");
+    // `\\?\` y `\\.\` son rutas especiales de Windows, no carpetas de red.
+    let especial = matches!(partes.first(), Some(&"?" | &"."));
+    if !buenas || especial || ruta.len() > LARGO_MAXIMO || ruta.chars().any(char::is_control) {
+        return Err(format!(r"«{ruta}» no es una carpeta de red (por ejemplo \\servidor\carpeta)"));
+    }
+    Ok(ruta)
 }
 
 /// `C:\Algo\` → `C:\Algo`. Tiene que ser completa, con unidad, sin `..` y
@@ -108,8 +140,25 @@ fn carpeta_valida(ruta: &str) -> Result<String, String> {
 mod pruebas {
     use super::*;
 
+    fn textos(rutas: &[&str]) -> Vec<String> {
+        rutas.iter().map(|e| e.to_string()).collect()
+    }
+
     fn ajustes(sin: &[char], excluidas: &[&str]) -> AjustesIndice {
-        AjustesIndice { sin_unidades: sin.to_vec(), excluidas: excluidas.iter().map(|e| e.to_string()).collect() }
+        AjustesIndice { sin_unidades: sin.to_vec(), excluidas: textos(excluidas), red: Vec::new() }
+    }
+
+    fn de_red(rutas: &[&str]) -> AjustesIndice {
+        AjustesIndice { red: textos(rutas), ..AjustesIndice::default() }
+    }
+
+    #[test]
+    fn las_carpetas_de_red_quedan_en_limpio() {
+        let pedidas = de_red(&[r"\\srv\Datos\", "//srv/Datos", r"\\10.10.10.30\Victor-Privado$"]);
+        assert_eq!(validar(pedidas, &[]).unwrap().red, textos(&[r"\\srv\Datos", r"\\10.10.10.30\Victor-Privado$"]));
+        for mala in [r"\\srv", r"\\srv\", r"C:\Dev", r"\\?\C:\x", r"\\.\pipe\x", r"\\srv\a\..\b", r"\\srv\\a"] {
+            assert!(validar(de_red(&[mala]), &[]).is_err(), "{mala:?}");
+        }
     }
 
     #[test]
@@ -117,7 +166,10 @@ mod pruebas {
         let carpeta = tempfile::tempdir().unwrap();
         let archivo = ArchivoAjustes::en(carpeta.path().to_path_buf());
         assert_eq!(archivo.leer(), AjustesIndice::default(), "de fábrica, todo");
-        let guardados = ajustes(&['D'], &[r"C:\Dev\node_modules", r"E:\Fotos viejas"]);
+        let guardados = AjustesIndice {
+            red: textos(&[r"\\10.10.10.30\Familiar"]),
+            ..ajustes(&['D'], &[r"C:\Dev\node_modules", r"E:\Fotos viejas"])
+        };
         archivo.guardar(&guardados).unwrap();
         assert_eq!(archivo.leer(), guardados);
     }

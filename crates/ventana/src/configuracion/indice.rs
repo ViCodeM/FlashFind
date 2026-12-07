@@ -15,11 +15,23 @@ pub enum Carga {
     SinServicio(String),
 }
 
+/// Las dos listas de carpetas de la sección.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lista {
+    /// Lo que hay dentro no se busca.
+    Excluidas,
+    /// Carpetas de red que sí se buscan.
+    Red,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeccionIndice {
     pub carga: Carga,
     pub borrador: AjustesIndice,
     pub mensaje: Option<String>,
+    /// Las unidades de red que el usuario tiene conectadas (letra y ruta),
+    /// para agregarlas de un clic.
+    pub conectadas: Vec<(char, String)>,
 }
 
 pub const RECONSTRUYENDO: &str =
@@ -27,7 +39,7 @@ pub const RECONSTRUYENDO: &str =
 
 impl Default for SeccionIndice {
     fn default() -> Self {
-        Self { carga: Carga::Pidiendo, borrador: AjustesIndice::default(), mensaje: None }
+        Self { carga: Carga::Pidiendo, borrador: AjustesIndice::default(), mensaje: None, conectadas: Vec::new() }
     }
 }
 
@@ -80,14 +92,45 @@ impl SeccionIndice {
     /// Una carpeta elegida en el cuadro de Windows; repetida no se agrega.
     pub fn agregar(&mut self, carpeta: &Path) {
         let ruta = carpeta.to_string_lossy().trim_end_matches('\\').to_string();
-        if !self.borrador.excluidas.iter().any(|e| e.eq_ignore_ascii_case(&ruta)) {
-            self.borrador.excluidas.push(ruta);
+        self.agregar_en(Lista::Excluidas, ruta);
+    }
+
+    /// Una carpeta de red ya con su nombre en la red (`\\servidor\carpeta`).
+    pub fn agregar_de_red(&mut self, ruta: String) {
+        self.agregar_en(Lista::Red, ruta);
+    }
+
+    fn agregar_en(&mut self, lista: Lista, ruta: String) {
+        let rutas = self.lista_mut(lista);
+        if !rutas.iter().any(|e| e.eq_ignore_ascii_case(&ruta)) {
+            rutas.push(ruta);
         }
     }
 
-    pub fn quitar(&mut self, cual: usize) {
-        if cual < self.borrador.excluidas.len() {
-            self.borrador.excluidas.remove(cual);
+    pub fn quitar(&mut self, lista: Lista, cual: usize) {
+        let rutas = self.lista_mut(lista);
+        if cual < rutas.len() {
+            rutas.remove(cual);
+        }
+    }
+
+    /// Las unidades de red conectadas que aún no están en la lista.
+    pub fn sugeridas(&self) -> Vec<(char, String)> {
+        let ya = |ruta: &String| self.borrador.red.iter().any(|r| r.eq_ignore_ascii_case(ruta));
+        self.conectadas.iter().filter(|(_, ruta)| !ya(ruta)).cloned().collect()
+    }
+
+    pub fn lista(&self, lista: Lista) -> &[String] {
+        match lista {
+            Lista::Excluidas => &self.borrador.excluidas,
+            Lista::Red => &self.borrador.red,
+        }
+    }
+
+    fn lista_mut(&mut self, lista: Lista) -> &mut Vec<String> {
+        match lista {
+            Lista::Excluidas => &mut self.borrador.excluidas,
+            Lista::Red => &mut self.borrador.red,
         }
     }
 
@@ -144,9 +187,23 @@ mod pruebas {
     fn quitar_fuera_de_rango_no_rompe() {
         let mut seccion = lista();
         seccion.agregar(Path::new(r"C:\x"));
-        seccion.quitar(5);
-        seccion.quitar(0);
+        seccion.quitar(Lista::Excluidas, 5);
+        seccion.quitar(Lista::Excluidas, 0);
         assert!(seccion.borrador.excluidas.is_empty());
+    }
+
+    #[test]
+    fn las_carpetas_de_red_van_en_su_lista() {
+        let mut seccion = lista();
+        seccion.agregar_de_red(r"\\srv\Datos".into());
+        seccion.agregar_de_red(r"\\SRV\datos".into());
+        assert_eq!(seccion.lista(Lista::Red), [r"\\srv\Datos"]);
+        assert!(seccion.lista(Lista::Excluidas).is_empty() && seccion.hay_cambios());
+        seccion.quitar(Lista::Red, 0);
+        assert!(!seccion.hay_cambios());
+        seccion.conectadas = vec![('F', r"\\srv\Datos".into()), ('J', r"\\srv\Pelis".into())];
+        seccion.agregar_de_red(r"\\SRV\datos".into());
+        assert_eq!(seccion.sugeridas(), [('J', r"\\srv\Pelis".to_string())]);
     }
 
     #[test]

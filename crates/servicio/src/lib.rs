@@ -5,6 +5,8 @@ pub mod administracion;
 pub mod ajustes;
 pub mod atencion;
 pub mod avisos;
+#[cfg(windows)]
+pub mod en_red;
 pub mod en_vivo;
 pub mod registro;
 pub mod reinicio;

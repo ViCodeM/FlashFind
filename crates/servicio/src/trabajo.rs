@@ -13,14 +13,22 @@ use flashfind_protocolo::TUBERIA;
 use crate::ajustes::ArchivoAjustes;
 use crate::atencion::Partes;
 use crate::avisos::{self, Repartidor};
+use crate::en_red;
 use crate::en_vivo;
 use crate::registro::Registro;
 use crate::reinicio::{DelServicio, Sistema};
 use crate::servidor::Servidor;
 
-/// Corre hasta que llegue algo por `parar`. Llama a `listo` cuando ya
+/// Lo que llega de afuera mientras corre.
+pub enum Orden {
+    Parar,
+    /// Alguien entró al equipo: con su sesión quizá ya se lea la red.
+    EntroAlguien,
+}
+
+/// Corre hasta que llegue [`Orden::Parar`]. Llama a `listo` cuando ya
 /// contesta por la tubería.
-pub fn trabajar(parar: &Receiver<()>, registro: &Registro, listo: impl FnOnce()) -> Result<(), String> {
+pub fn trabajar(ordenes: &Receiver<Orden>, registro: &Registro, listo: impl FnOnce()) -> Result<(), String> {
     let archivo = rutas::indice_del_servicio();
     let carpeta = archivo.as_deref().and_then(Path::parent).map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     rutas::preparar_carpeta_privada(&carpeta)
@@ -39,13 +47,19 @@ pub fn trabajar(parar: &Receiver<()>, registro: &Registro, listo: impl FnOnce())
     let unidades = en_vivo::seguir_unidades(&indexador, ArchivoAjustes::en(carpeta), registro)
         .inspect_err(|e| registro.anotar(e))
         .ok();
+    let red = en_red::seguir_carpetas(&indexador, ajustes.leer().red, registro);
     registro.anotar(&format!("Listo: {} entradas, escuchando en {TUBERIA}", indexador.indice().len()));
     listo();
 
-    // Se espera sin gastar nada; el mensaje llega cuando Windows pide parar.
-    let _ = parar.recv();
+    // Se espera sin gastar nada; los mensajes llegan de Windows.
+    for orden in ordenes {
+        match orden {
+            Orden::Parar => break,
+            Orden::EntroAlguien => red.iter().for_each(en_red::CarpetasDeRed::intentar),
+        }
+    }
     servidor.detener();
-    drop(unidades);
+    drop((unidades, red));
     guardar_al_parar(&indexador, &ajustes, registro);
     Ok(())
 }

@@ -11,12 +11,13 @@ use flashfind_protocolo::{EstadoIndice, PedidoIndice};
 
 use super::Configuracion;
 use super::dibujo::{enlace, fila, grupo, pastilla, tarjeta};
-use super::indice::{self, Carga};
+use super::indice::{self, Carga, Lista};
 use crate::formato;
 use crate::vista::tema::Tema;
 
 impl Configuracion {
     pub(super) fn pedir_estado(&mut self, cx: &mut Context<Self>) {
+        self.indice.conectadas = crate::sistema::red::unidades_de_red();
         self.pedir(PedidoIndice::Estado, cx);
     }
 
@@ -60,13 +61,17 @@ impl Configuracion {
     }
 
     /// El cuadro de carpetas de Windows; lo elegido va al borrador.
-    fn elegir_carpeta(&mut self, cx: &mut Context<Self>) {
+    fn elegir_carpeta(&mut self, lista: Lista, cx: &mut Context<Self>) {
+        let boton = match lista {
+            Lista::Excluidas => "Excluir",
+            Lista::Red => "Agregar",
+        };
         let opciones =
-            PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Excluir".into()) };
+            PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some(boton.into()) };
         let elegidas = cx.prompt_for_paths(opciones);
         cx.spawn(async move |c, cx| {
             let Ok(Ok(Some(rutas))) = elegidas.await else { return };
-            let _ = c.update(cx, |c, cx| c.editar_indice(|i| rutas.iter().for_each(|r| i.agregar(r)), cx));
+            let _ = c.update(cx, |c, cx| c.editar_indice(|i| rutas.iter().for_each(|r| poner(i, lista, r)), cx));
         })
         .detach();
     }
@@ -86,7 +91,6 @@ impl Configuracion {
             .flex()
             .flex_col()
             .gap_3()
-            .overflow_y_scroll()
             .children(mensaje)
             .child(cuerpo)
             .when(!matches!(self.indice.carga, Carga::Lista(_)), |d| d.child(actualizar))
@@ -107,8 +111,6 @@ impl Configuracion {
             pastilla(format!("{letra}:"), self.indice.prendida(letra), tema)
                 .on_click(cx.listener(move |c, _, _, cx| c.editar_indice(|i| i.alternar_unidad(letra), cx)))
         });
-        let agregar = enlace("agregar-excluida", "Agregar carpeta…", tema)
-            .on_click(cx.listener(|c, _, _, cx| c.elegir_carpeta(cx)));
         tarjeta(tema)
             .child(fila(
                 "Entradas",
@@ -117,34 +119,68 @@ impl Configuracion {
                 tema,
             ))
             .child(fila("Unidades", "Las apagadas no se buscan.", solo_si(puede, grupo(unidades)), tema))
-            .child(fila(
-                "Carpetas excluidas",
-                "Lo que hay dentro no se busca. De fábrica no hay ninguna.",
-                solo_si(puede, agregar),
-                tema,
-            ))
-            .children(self.excluidas(puede, cx))
+            .children(self.carpetas(Lista::Excluidas, puede, cx))
+            .children(self.carpetas(Lista::Red, puede, cx))
             .when(!puede, |t| t.child(div().px(px(16.)).py(px(10.)).child(nota(SOLO_DESDE_EL_EQUIPO, tema))))
             .when(puede && self.indice.hay_cambios(), |t| t.child(self.guardar_o_descartar(cx)))
             .into_any_element()
     }
 
-    /// Una fila por carpeta excluida, con su «Quitar».
-    fn excluidas(&self, puede: bool, cx: &mut Context<Self>) -> Vec<Div> {
-        let filas = self.indice.borrador.excluidas.iter().enumerate();
-        filas.map(|(i, ruta)| self.excluida(i, ruta, puede, cx)).collect()
+    /// El título de la lista con su «Agregar…» y una fila por carpeta, con su «Quitar».
+    fn carpetas(&self, lista: Lista, puede: bool, cx: &mut Context<Self>) -> Vec<Div> {
+        let (titulo, texto, id, boton) = match lista {
+            Lista::Excluidas => (
+                "Carpetas excluidas",
+                "Lo que hay dentro no se busca. De fábrica no hay ninguna.",
+                "agregar-excluida",
+                "Agregar carpeta…",
+            ),
+            Lista::Red => (
+                "Carpetas de red",
+                "Se leen con tu usuario: conéctalas antes en Windows.",
+                "agregar-red",
+                "Agregar carpeta de red…",
+            ),
+        };
+        let agregar =
+            enlace(id, boton, self.tema).on_click(cx.listener(move |c, _, _, cx| c.elegir_carpeta(lista, cx)));
+        let mut filas = vec![fila(titulo, texto, solo_si(puede, agregar), self.tema)];
+        if lista == Lista::Red && puede {
+            filas.extend(self.sugeridas(cx));
+        }
+        let rutas = self.indice.lista(lista).iter().enumerate();
+        filas.extend(rutas.map(|(i, ruta)| self.carpeta(lista, i, ruta, puede, cx)));
+        filas
     }
 
-    fn excluida(&self, i: usize, ruta: &str, puede: bool, cx: &mut Context<Self>) -> Div {
+    /// Las unidades de red conectadas que faltan, para agregarlas de un clic.
+    fn sugeridas(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let sugeridas = self.indice.sugeridas();
+        if sugeridas.is_empty() {
+            return None;
+        }
+        let pastillas = sugeridas.into_iter().map(|(letra, ruta)| {
+            let nombre = ruta.rsplit('\\').next().unwrap_or_default().to_string();
+            pastilla(format!("+ {letra}: {nombre}"), false, self.tema)
+                .on_click(cx.listener(move |c, _, _, cx| c.editar_indice(|i| i.agregar_de_red(ruta.clone()), cx)))
+        });
+        Some(div().px(px(16.)).pb(px(10.)).flex().flex_wrap().gap(px(4.)).children(pastillas))
+    }
+
+    fn carpeta(&self, lista: Lista, i: usize, ruta: &str, puede: bool, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
+        let id = match lista {
+            Lista::Excluidas => "quitar-excluida",
+            Lista::Red => "quitar-red",
+        };
         let quitar = div()
-            .id(("quitar-excluida", i))
+            .id((id, i))
             .px(px(8.))
             .text_size(px(13.))
             .text_color(tema.acento)
             .cursor_pointer()
             .child("Quitar")
-            .on_click(cx.listener(move |c, _, _, cx| c.editar_indice(|s| s.quitar(i), cx)));
+            .on_click(cx.listener(move |c, _, _, cx| c.editar_indice(|s| s.quitar(lista, i), cx)));
         div()
             .px(px(16.))
             .py(px(6.))
@@ -176,6 +212,17 @@ impl Configuracion {
             )
             .child(descartar)
             .child(guardar)
+    }
+}
+
+/// Una carpeta local en la lista de red no sirve: se avisa y no se agrega.
+fn poner(seccion: &mut indice::SeccionIndice, lista: Lista, ruta: &std::path::Path) {
+    match lista {
+        Lista::Excluidas => seccion.agregar(ruta),
+        Lista::Red => match crate::sistema::red::ruta_de_red(ruta) {
+            Some(de_red) => seccion.agregar_de_red(de_red),
+            None => seccion.mensaje = Some(format!("{} no es una carpeta de red.", ruta.display())),
+        },
     }
 }
 

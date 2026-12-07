@@ -46,7 +46,7 @@ impl Configuracion {
             .gap_3()
             .p(px(20.))
             .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(self.seccion.nombre()))
-            .child(self.contenido(cx))
+            .child(desplazable(self.contenido(cx)))
     }
 
     fn lateral(&self, cx: &mut Context<Self>) -> Div {
@@ -292,6 +292,11 @@ fn interruptor(id: &'static str, prendido: bool, tema: Tema) -> Stateful<Div> {
 }
 
 /// Las opciones juntas, como un control segmentado.
+/// Ocupa lo que queda y se desplaza si no cabe; lo de adentro no se encoge.
+fn desplazable(contenido: AnyElement) -> Stateful<Div> {
+    div().id("contenido").flex_1().min_h_0().overflow_y_scroll().child(div().flex_none().child(contenido))
+}
+
 pub(super) fn grupo(opciones: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div().flex().items_center().gap(px(4.)).children(opciones)
 }

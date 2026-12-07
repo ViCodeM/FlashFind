@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 pub use marco::{TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO, enviar, recibir};
 
 /// Cambia si cambia cualquier mensaje: un cliente de otra versión no se entiende.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
 /// Nombre de la tubería del servicio en Windows.
 pub const TUBERIA: &str = r"\\.\pipe\FlashFind";
@@ -45,6 +45,9 @@ pub struct AjustesIndice {
     pub sin_unidades: Vec<char>,
     /// Carpetas que no entran al índice, con su ruta completa.
     pub excluidas: Vec<String>,
+    /// Carpetas de red que sí entran (`\\servidor\carpeta`); se leen como
+    /// el usuario que está frente al equipo.
+    pub red: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
