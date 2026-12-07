@@ -2,6 +2,7 @@
 //! para cerrar), las etiquetas de los filtros, resultados (o un aviso) y el pie.
 
 use chrono::Local;
+use flashfind_protocolo::Orden;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder;
@@ -10,9 +11,9 @@ use gpui_kit::{
     Window, WindowControlArea, div, px, uniform_list,
 };
 
-use super::medidas::{ALTO_CABEZA, ALTO_FILA};
+use super::medidas::{ALTO_CABEZA, ALTO_FILA, ALTO_ORDEN};
 use super::tema::Tema;
-use super::{bordes, dialogo, fila, filtros, letrero, menu, partes, pie, recientes};
+use super::{bordes, dialogo, fila, filtros, letrero, menu, partes, pie, recientes, tabla};
 use crate::barra::Barra;
 use crate::busqueda::estado::{Resultado, ruta_de};
 use crate::sistema::iconos::Clave;
@@ -47,6 +48,12 @@ impl Render for Barra {
             .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
             .children(self.operaciones.dialogo.as_ref().map(|d| dialogo::dibujar(d, tema, cx)))
     }
+}
+
+/// El título sobre una columna de números: mismo ancho que el dato, más el
+/// aire del título, y alineado a la derecha como el dato.
+fn dato_que_ordena(ancho: f32) -> gpui_kit::Div {
+    div().flex().items_center().justify_end().gap_1().w(px(ancho + 8.)).mr(px(-8.)).flex_none()
 }
 
 /// La × para cerrar la barra (lo mismo que Esc).
@@ -138,8 +145,42 @@ impl Barra {
             }),
         )
         .track_scroll(&self.buscador.lista)
-        .size_full();
-        div().flex_1().min_h_0().p(px(6.)).child(lista).into_any_element()
+        .flex_1()
+        .min_h_0();
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .p(px(6.))
+            .child(self.titulos_que_ordenan(cx))
+            .child(lista)
+            .into_any_element()
+    }
+
+    /// Nombre, Tamaño y Modificado sobre sus datos de la fila: un clic ordena,
+    /// otro invierte el sentido y el tercero vuelve a lo más parecido arriba.
+    fn titulos_que_ordenan(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (orden, direccion, tema) = (self.buscador.busqueda.orden, self.buscador.busqueda.direccion, self.tema);
+        // Los títulos tienen 8 px de aire por lado: se corren para que el texto
+        // quede justo sobre el nombre y sobre los números de la fila.
+        let titulo = |base: gpui_kit::Div, nombre: &'static str, pide: Orden, cx: &mut Context<Self>| {
+            tabla::que_ordena(base, nombre, orden == pide, direccion, tema)
+                .on_click(cx.listener(move |barra, _, _, cx| barra.ordenar(pide, cx)))
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_3()
+            .h(px(ALTO_ORDEN))
+            .px(px(11.))
+            .text_size(px(12.))
+            .child(div().w(px(20.)).flex_none())
+            .child(titulo(div().flex().items_center().gap_1().flex_1().min_w_0().ml(px(-8.)), "Nombre", Orden::Nombre, cx))
+            .child(titulo(dato_que_ordena(fila::ANCHO_TAMANO), "Tamaño", Orden::Tamano, cx))
+            .child(titulo(dato_que_ordena(fila::ANCHO_FECHA), "Modificado", Orden::Fecha, cx))
+            .child(tabla::hueco_del_menu())
     }
 
     fn fila(&mut self, i: usize, tema: Tema, cx: &mut Context<Self>) -> AnyElement {

@@ -45,10 +45,14 @@ fn celda(columna: &Columna) -> Div {
 
 /// El encabezado de una columna; la ordenada lleva la flecha de su sentido.
 pub fn encabezado(columna: &Columna, orden: Orden, direccion: Direccion, tema: Tema) -> Stateful<Div> {
-    let activa = columna.orden == orden;
+    que_ordena(celda(columna), columna.titulo, columna.orden == orden, direccion, tema)
+}
+
+/// Un título que ordena (la tabla y la barra lo usan igual): el ordenado va en
+/// negrita y con la flecha de su sentido. `base` trae el ancho y la alineación.
+pub fn que_ordena(base: Div, titulo: &'static str, activa: bool, direccion: Direccion, tema: Tema) -> Stateful<Div> {
     let flecha = if direccion == Direccion::Ascendente { IconName::ChevronUp } else { IconName::ChevronDown };
-    celda(columna)
-        .id(columna.titulo)
+    base.id(titulo)
         .h_full()
         .px(px(8.))
         .rounded(px(5.))
@@ -56,7 +60,7 @@ pub fn encabezado(columna: &Columna, orden: Orden, direccion: Direccion, tema: T
         .text_color(if activa { tema.texto } else { tema.tenue })
         .when(activa, |d| d.font_weight(FontWeight::SEMIBOLD))
         .hover(|d| d.bg(tema.seleccion))
-        .child(columna.titulo)
+        .child(titulo)
         .when(activa, |d| d.child(Icon::new(flecha).size(px(14.)).text_color(tema.acento)))
 }
 

@@ -7,6 +7,8 @@ pub const ANCHO_MINIMO: f32 = 480.;
 pub const ALTO_CABEZA: f32 = 52.;
 pub const ALTO_FILA: f32 = 46.;
 pub const ALTO_PIE: f32 = 38.;
+/// Los títulos que ordenan, sobre los resultados de la barra.
+pub const ALTO_ORDEN: f32 = 28.;
 /// La ventana completa: filas de una línea, como una tabla.
 pub const ALTO_FILA_TABLA: f32 = 34.;
 pub const ALTO_ENCABEZADO: f32 = 34.;
@@ -20,10 +22,14 @@ const FILAS_MINIMAS: u32 = 3;
 const FILAS_MAXIMAS: u32 = 40;
 use crate::busqueda::estado::FILAS_DE_FABRICA;
 
-/// Alto con `filas` resultados (o un mensaje, que ocupa una fila).
+/// Alto con `filas` resultados (o un mensaje, que ocupa una fila). Con
+/// resultados van encima los títulos que ordenan.
 pub fn alto(filas: usize, hay_mensaje: bool) -> f32 {
-    let lineas = if hay_mensaje { 1 } else { filas };
-    let lista = if lineas == 0 { 0. } else { lineas as f32 * ALTO_FILA + MARGEN_LISTA };
+    let lista = match (filas, hay_mensaje) {
+        (_, true) => ALTO_FILA + MARGEN_LISTA,
+        (0, false) => 0.,
+        (n, false) => ALTO_ORDEN + n as f32 * ALTO_FILA + MARGEN_LISTA,
+    };
     ALTO_CABEZA + lista + ALTO_PIE
 }
 
@@ -38,7 +44,7 @@ pub fn alto_de_fabrica() -> f32 {
 
 /// Cuántas filas caben en un alto máximo.
 pub fn filas_que_caben(alto_maximo: f32) -> u32 {
-    let lista = alto_maximo - ALTO_CABEZA - ALTO_PIE - MARGEN_LISTA;
+    let lista = alto_maximo - ALTO_CABEZA - ALTO_ORDEN - ALTO_PIE - MARGEN_LISTA;
     ((lista / ALTO_FILA).floor().max(0.) as u32).clamp(FILAS_MINIMAS, FILAS_MAXIMAS)
 }
 
@@ -50,7 +56,7 @@ mod pruebas {
     fn crece_con_los_resultados() {
         assert_eq!(alto(0, false), 90.);
         assert_eq!(alto(0, true), 90. + 46. + 12.);
-        assert_eq!(alto(8, false), 90. + 8. * 46. + 12.);
+        assert_eq!(alto(8, false), 90. + 28. + 8. * 46. + 12.);
     }
 
     #[test]

@@ -17,6 +17,10 @@ use super::tema::Tema;
 use crate::busqueda::resaltado;
 use crate::formato;
 
+/// Anchos del tamaño y la fecha a la derecha (los títulos que ordenan van encima).
+pub const ANCHO_TAMANO: f32 = 72.;
+pub const ANCHO_FECHA: f32 = 96.;
+
 pub struct Datos<'a> {
     pub fila: &'a Fila,
     pub palabras: &'a [String],
@@ -54,8 +58,8 @@ pub fn dibujar(d: Datos<'_>, tema: &Tema) -> Div {
                 .child(div().text_size(px(14.)).text_color(tema.texto).truncate().child(nombre))
                 .child(div().text_size(px(12.)).text_color(tema.tenue).truncate().child(d.fila.carpeta.clone())),
         )
-        .child(dato(formato::tamano(d.fila.tamano, d.fila.es_carpeta), 72., tema))
-        .child(dato(formato::fecha(d.fila.modificado, d.hoy), 96., tema))
+        .child(dato(formato::tamano(d.fila.tamano, d.fila.es_carpeta), ANCHO_TAMANO, tema))
+        .child(dato(formato::fecha(d.fila.modificado, d.hoy), ANCHO_FECHA, tema))
 }
 
 /// El nombre con lo buscado marcado (en negrita y con el color de marca).

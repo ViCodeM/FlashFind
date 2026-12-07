@@ -196,6 +196,12 @@ impl Barra {
         cx.notify();
     }
 
+    /// Clic en Nombre, Tamaño o Modificado: como en la ventana completa.
+    pub(crate) fn ordenar(&mut self, orden: flashfind_protocolo::Orden, cx: &mut Context<Self>) {
+        self.buscador.ordenar(orden);
+        cx.notify();
+    }
+
     pub(crate) fn alternar(&mut self, mayusculas: bool, cx: &mut Context<Self>) {
         self.buscador.alternar(mayusculas);
         cx.notify();
@@ -326,6 +332,7 @@ impl Barra {
             self.buscador.apagar_opciones();
         }
         self.reciente = None;
+        self.empezar_de_cero(window, cx);
         if std::mem::take(&mut self.repetir_al_mostrar) {
             self.buscador.repetir();
         }
@@ -336,10 +343,20 @@ impl Barra {
             nativa.colocar((self.lugar.x * escala).round() as i32, (self.lugar.y * escala).round() as i32);
             nativa.mostrar_al_frente();
         }
-        self.entrada.update(cx, |entrada, cx| {
-            entrada.select_all(window, cx);
-            entrada.focus(window, cx);
-        });
+        self.entrada.update(cx, |entrada, cx| entrada.focus(window, cx));
+    }
+
+    /// Cada vez que se abre, el campo vacío y lo más parecido arriba: lo de
+    /// antes sigue a un clic en las recientes. En prueba se deja lo escrito.
+    fn empezar_de_cero(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::prueba::texto().is_some() {
+            return;
+        }
+        self.buscador.busqueda.por_relevancia();
+        if !self.entrada.read(cx).value().is_empty() {
+            self.entrada.update(cx, |entrada, cx| entrada.set_value("", window, cx));
+            self.al_escribir(window, cx);
+        }
     }
 
     fn esconder(&mut self, window: &Window) {

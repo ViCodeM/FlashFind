@@ -49,7 +49,7 @@ pub struct Busqueda {
     texto: String,
     pub distinguir_mayusculas: bool,
     pub palabra_completa: bool,
-    /// Por qué columna y en qué sentido se ordena (la barra: por relevancia).
+    /// Por qué columna y en qué sentido se ordena (de fábrica, por relevancia).
     pub orden: Orden,
     pub direccion: Direccion,
     /// Lo elegido en «Filtros» (solo la ventana completa los usa).
@@ -187,6 +187,11 @@ impl Busqueda {
             .copied()
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    /// Lo más parecido arriba otra vez, sin buscar (la barra, al abrirse vacía).
+    pub fn por_relevancia(&mut self) {
+        (self.orden, self.direccion) = (Orden::Relevancia, Direccion::Ascendente);
     }
 
     /// Ordena por esa columna. Tamaño y fecha empiezan por lo más grande y
@@ -402,6 +407,16 @@ mod pruebas {
         let p = b.ordenar(Orden::Nombre).unwrap();
         assert_eq!((p.pregunta.orden, p.pregunta.direccion), (Orden::Nombre, Direccion::Ascendente));
         assert_eq!(b.repetir().unwrap().pregunta.orden, Orden::Nombre, "el orden se queda al repetir");
+    }
+
+    #[test]
+    fn al_abrir_la_barra_vuelve_lo_mas_parecido_arriba() {
+        let mut b = Busqueda::default();
+        b.escribir("x");
+        b.ordenar(Orden::Tamano);
+        b.por_relevancia();
+        let p = b.escribir("factura").unwrap();
+        assert_eq!((p.pregunta.orden, p.pregunta.direccion), (Orden::Relevancia, Direccion::Ascendente));
     }
 
     #[test]
