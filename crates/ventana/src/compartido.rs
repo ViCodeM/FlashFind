@@ -15,6 +15,9 @@ use crate::historial::Historial;
 use crate::senal::{Canal, Senal};
 use crate::sistema::iconos::{Clave, Iconos, Pixeles};
 
+/// El de la barra y el de la ventana completa.
+pub type Atajos = (Option<Combinacion>, Option<Combinacion>);
+
 pub struct Compartido {
     pub conexion: conexion::Estado,
     pub historial: Historial,
@@ -22,6 +25,7 @@ pub struct Compartido {
     /// Lo que vive en el escritorio (lo lleva `Escritorio`), para mostrarlo
     /// en «Configuración».
     pub atajo: Option<Combinacion>,
+    pub atajo_completa: Option<Combinacion>,
     pub inicio: bool,
     iconos: Iconos,
     canal: Canal,
@@ -52,6 +56,7 @@ impl Compartido {
             historial,
             ajustes,
             atajo: None,
+            atajo_completa: None,
             inicio: false,
             iconos,
             canal,
@@ -101,9 +106,10 @@ impl Compartido {
         cx.notify();
     }
 
-    /// El atajo tomado y si arranca con Windows, como quedaron de verdad.
-    pub fn escritorio_al_dia(&mut self, atajo: Option<Combinacion>, inicio: bool, cx: &mut Context<Self>) {
-        (self.atajo, self.inicio) = (atajo, inicio);
+    /// Los atajos tomados (barra y ventana completa) y si arranca con
+    /// Windows, como quedaron de verdad.
+    pub fn escritorio_al_dia(&mut self, atajos: Atajos, inicio: bool, cx: &mut Context<Self>) {
+        ((self.atajo, self.atajo_completa), self.inicio) = (atajos, inicio);
         cx.notify();
     }
 

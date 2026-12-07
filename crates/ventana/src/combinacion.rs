@@ -1,4 +1,4 @@
-//! Una combinación de teclas para el atajo global: se arma con la tecla que
+//! Una combinación de teclas para un atajo global: se arma con la tecla que
 //! pulsa el usuario, se muestra como «Ctrl+Shift+K», se guarda igual y se
 //! traduce a lo que entiende Windows.
 
@@ -28,10 +28,6 @@ pub const SIN_MODIFICADOR: &str = "Debe llevar Ctrl, Alt o Win.";
 pub const TECLA_NO_SIRVE: &str = "Esa tecla no sirve: usa una letra, un número, F1 a F24 o Espacio.";
 
 impl Combinacion {
-    pub fn de_fabrica() -> Self {
-        Self { ctrl: true, alt: false, shift: true, win: false, tecla: "K".into() }
-    }
-
     /// `Ok(None)` si solo se pulsó un modificador (todavía no hay combinación).
     pub fn de_pulsada(p: &Pulsada) -> Result<Option<Self>, &'static str> {
         let nombre = p.tecla.to_lowercase();
@@ -128,8 +124,8 @@ mod pruebas {
     }
 
     #[test]
-    fn la_de_fabrica_es_ctrl_shift_k() {
-        let c = Combinacion::de_fabrica();
+    fn ctrl_shift_k_se_traduce_para_windows() {
+        let c: Combinacion = "Ctrl+Shift+K".parse().unwrap();
         assert_eq!(c.to_string(), "Ctrl+Shift+K");
         assert_eq!(c.para_windows(), "ctrl+shift+KeyK");
         assert!(c.para_windows().parse::<global_hotkey::hotkey::HotKey>().is_ok());

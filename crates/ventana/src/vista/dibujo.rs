@@ -177,7 +177,12 @@ impl Barra {
             .px(px(11.))
             .text_size(px(12.))
             .child(div().w(px(20.)).flex_none())
-            .child(titulo(div().flex().items_center().gap_1().flex_1().min_w_0().ml(px(-8.)), "Nombre", Orden::Nombre, cx))
+            .child(titulo(
+                div().flex().items_center().gap_1().flex_1().min_w_0().ml(px(-8.)),
+                "Nombre",
+                Orden::Nombre,
+                cx,
+            ))
             .child(titulo(dato_que_ordena(fila::ANCHO_TAMANO), "Tamaño", Orden::Tamano, cx))
             .child(titulo(dato_que_ordena(fila::ANCHO_FECHA), "Modificado", Orden::Fecha, cx))
             .child(tabla::hueco_del_menu())

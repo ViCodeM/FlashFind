@@ -46,11 +46,16 @@ pub struct Completa {
     _avisos: Vec<Subscription>,
 }
 
-/// Ventana normal con su título, centrada en la pantalla principal.
-pub fn opciones(cx: &gpui_kit::App) -> WindowOptions {
-    let tamano = size(px(1100.), px(700.));
+/// Ventana normal con su título, centrada en la pantalla principal (o
+/// maximizada, si se abrió con su atajo).
+pub fn opciones(maximizada: bool, cx: &gpui_kit::App) -> WindowOptions {
+    let limites = Bounds::centered(None, size(px(1100.), px(700.)), cx);
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, tamano, cx))),
+        window_bounds: Some(if maximizada {
+            WindowBounds::Maximized(limites)
+        } else {
+            WindowBounds::Windowed(limites)
+        }),
         titlebar: Some(TitlebarOptions { title: Some("FlashFind".into()), ..Default::default() }),
         kind: WindowKind::Normal,
         window_min_size: Some(size(px(640.), px(360.))),
@@ -103,9 +108,15 @@ impl Completa {
         completa
     }
 
-    /// La trae al frente y, si llega algo, lo busca: lo que se escribió y
-    /// los filtros que se pusieron en la barra.
-    pub fn buscar(&mut self, pedido: Option<(String, Filtros)>, window: &mut Window, cx: &mut Context<Self>) {
+    /// La trae al frente (maximizada, si se pide) y, si llega algo, lo
+    /// busca: lo que se escribió y los filtros que se pusieron en la barra.
+    pub fn buscar(
+        &mut self,
+        pedido: Option<(String, Filtros)>,
+        maximizada: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.compartido.update(cx, |c, _| c.reconectar_si_hace_falta());
         if let Some((texto, filtros)) = pedido {
             self.entrada.update(cx, |entrada, cx| entrada.set_value(texto, window, cx));
@@ -114,6 +125,9 @@ impl Completa {
         }
         if let Some(nativa) = self.nativa {
             nativa.mostrar_al_frente();
+            if maximizada {
+                nativa.maximizar();
+            }
         }
         // En prueba no se trae al frente (no se le quita la pantalla al
         // usuario), pero el campo sí queda listo para escribir.
