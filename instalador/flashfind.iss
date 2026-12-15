@@ -55,12 +55,17 @@ es.WelcomeLabel2=Se instalará [name/ver] en este equipo.%n%nBusca archivos y ca
 
 [Tasks]
 Name: "inicio"; Description: "Iniciar FlashFind con Windows (queda junto al reloj, sin ventana)"
+Name: "menu"; Description: "Buscar con FlashFind desde el clic derecho del Explorador"
 Name: "escritorio"; Description: "Crear un acceso en el escritorio"; Flags: unchecked
 
 [Files]
 Source: "{#Raiz}\target\release\flashfind-ventana.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Raiz}\target\release\flashfind-servicio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Raiz}\target\release\flashfind.exe"; DestDir: "{app}"; Flags: ignoreversion
+; La licencia de los iconos de archivos (Material Icon Theme, MIT).
+Source: "{#Raiz}\crates\ventana\iconos-lenguajes\LICENSE"; DestDir: "{app}"; DestName: "licencia-iconos.txt"; Flags: ignoreversion
+; La de las gramáticas de colores del código (pysyntect, MIT).
+Source: "{#Raiz}\crates\ventana\sintaxis\LICENSE-pysyntect"; DestDir: "{app}"; DestName: "licencia-gramaticas.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\FlashFind"; Filename: "{app}\flashfind-ventana.exe"; Comment: "Buscar archivos y carpetas al instante"
@@ -68,6 +73,30 @@ Name: "{autodesktop}\FlashFind"; Filename: "{app}\flashfind-ventana.exe"; Commen
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "FlashFind"; ValueData: """{app}\flashfind-ventana.exe"" --escondido"; Tasks: inicio
+
+; Clic derecho del Explorador. En Windows 11 aparece en «Mostrar más opciones».
+; Sobre una carpeta, sobre una unidad y en el fondo de una carpeta abierta:
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%1"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%1"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%V"""; Tasks: menu
+; Sobre un archivo: un submenú con las búsquedas.
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar con FlashFind"; Flags: uninsdeletekey; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\1"; ValueType: string; ValueName: "MUIVerb"; ValueData: "En su carpeta"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\1\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --su-carpeta ""%1"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\2"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Con el mismo nombre"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\2\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --mismo-nombre ""%1"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\3"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Del mismo tipo"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\3\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --mismo-tipo ""%1"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\4"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Duplicados (mismo nombre y tamaño)"; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\4\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --duplicados ""%1"""; Tasks: menu
 
 [Run]
 ; Instala el servicio o, si ya estaba, lo actualiza conservando su índice.
@@ -84,6 +113,8 @@ Filename: "{app}\flashfind-servicio.exe"; Parameters: "desinstalar --solo-servic
 [UninstallDelete]
 ; Dónde quedó la barra y el atajo elegido.
 Type: filesandordirs; Name: "{userappdata}\FlashFind"
+; La búsqueda que dejó el clic derecho, si quedó sin atender.
+Type: files; Name: "{localappdata}\FlashFind\encargo.txt"
 
 [Code]
 const

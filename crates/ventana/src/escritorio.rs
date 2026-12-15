@@ -110,6 +110,11 @@ fn senal_de_otra_copia(pedido: Pedido) -> Senal {
         // Desde el icono anclado o el menú Inicio: la ventana completa (Victor,
         // 2026-12-07); la barra flotante queda para el atajo.
         Pedido::AbrirCompleta => Senal::VerTodos(None),
+        // Desde el clic derecho del Explorador: la búsqueda que dejó, sin filtros.
+        Pedido::Buscar => {
+            let texto = crate::sistema::encargo::carpeta().and_then(|c| crate::sistema::encargo::tomar(&c));
+            Senal::VerTodos(texto.map(|t| (t, Default::default())))
+        }
         Pedido::Salir => Senal::Salir,
     }
 }

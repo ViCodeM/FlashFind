@@ -1,11 +1,31 @@
 //! Los iconos que usa FlashFind. GPUI Kit trae 101 de serie; los que faltan
 //! (filtro, la × de las etiquetas, el reloj de las recientes, el engrane y la «i»
-//! de «Configuración») se agregan aquí, solo esos, sin cargar
-//! el catálogo completo.
+//! de «Configuración», y los del panel de vista previa y sus botones) se
+//! agregan aquí, solo esos, sin cargar el catálogo completo.
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(Extra, [Info, ListFilter, RotateCcwClock, Settings, X]);
+gpui_kit::assets::icon_assets!(
+    Extra,
+    [
+        Info,
+        ListFilter,
+        RotateCcwClock,
+        Settings,
+        X,
+        Link,
+        PencilLine,
+        Trash,
+        PanelRight,
+        PanelRightOpen,
+        PanelRightClose,
+        ChevronDown,
+        ChevronRight,
+        ExternalLink,
+        FolderOpen,
+        Copy
+    ]
+);
 
 /// Primero los iconos agregados; si no está, los de serie.
 pub struct Recursos;
@@ -43,6 +63,17 @@ mod pruebas {
             IconName::Search,
             IconName::Settings,
             IconName::Info,
+            IconName::Link,
+            IconName::PencilLine,
+            IconName::Trash,
+            IconName::PanelRight,
+            IconName::PanelRightOpen,
+            IconName::PanelRightClose,
+            IconName::ChevronDown,
+            IconName::ChevronRight,
+            IconName::ExternalLink,
+            IconName::FolderOpen,
+            IconName::Copy,
         ] {
             let ruta = icono.path();
             assert!(Recursos.load(&ruta).unwrap().is_some(), "falta {ruta}");

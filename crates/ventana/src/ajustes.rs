@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+use crate::vista_previa::AjustesPrevia;
+
 /// Las cantidades de búsquedas recientes que se ofrecen con un botón;
 /// también se puede escribir cualquiera de 1 a `MAXIMO`.
 pub const CUANTAS: [usize; 3] = [5, 10, 20];
@@ -58,6 +60,8 @@ pub struct Elegido {
     pub cuantas_recientes: usize,
     /// Al abrir la barra, «Aa», «ab» y los filtros vuelven a apagarse.
     pub apagar_al_abrir: bool,
+    /// El panel de vista previa de la ventana completa.
+    pub previa: AjustesPrevia,
 }
 
 impl Default for Elegido {
@@ -67,6 +71,7 @@ impl Default for Elegido {
             guardar_historial: true,
             cuantas_recientes: RECOMENDADAS,
             apagar_al_abrir: true,
+            previa: AjustesPrevia::default(),
         }
     }
 }
@@ -120,11 +125,12 @@ impl Ajustes {
 
 fn a_texto(e: &Elegido) -> String {
     format!(
-        "tema={}\nguardar_historial={}\ncuantas_recientes={}\napagar_al_abrir={}\n",
+        "tema={}\nguardar_historial={}\ncuantas_recientes={}\napagar_al_abrir={}\n{}",
         e.apariencia.clave(),
         si_no(e.guardar_historial),
         e.cuantas_recientes,
         si_no(e.apagar_al_abrir),
+        e.previa.a_texto(),
     )
 }
 
@@ -137,7 +143,9 @@ fn desde_texto(texto: &str) -> Elegido {
             "guardar_historial" => e.guardar_historial = de_si_no(valor).unwrap_or(e.guardar_historial),
             "cuantas_recientes" => e.cuantas_recientes = cuantas_de(valor).unwrap_or(e.cuantas_recientes),
             "apagar_al_abrir" => e.apagar_al_abrir = de_si_no(valor).unwrap_or(e.apagar_al_abrir),
-            _ => {}
+            otra => {
+                e.previa.leer(otra, valor);
+            }
         }
     }
     e
@@ -178,6 +186,7 @@ mod pruebas {
             guardar_historial: false,
             cuantas_recientes: 20,
             apagar_al_abrir: false,
+            previa: AjustesPrevia { abierta: false, ancho: 400, ..Default::default() },
         };
         assert_eq!(desde_texto(&a_texto(&e)), e);
     }

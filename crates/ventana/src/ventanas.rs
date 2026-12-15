@@ -47,6 +47,9 @@ impl Ventanas {
             Senal::Contestacion(Destino::Completa, numero, respuesta) => {
                 self.en_la_completa(cx, |c, cx| c.recibir(numero, respuesta, cx))
             }
+            Senal::Previa(numero, contenido) => {
+                self.en_la_completa(cx, |c, cx| c.recibir_previa(numero, contenido, cx))
+            }
             Senal::VerTodos(texto) => self.ver_todos(texto, false, cx),
             Senal::CompletaMaximizada => self.ver_todos(None, true, cx),
             Senal::Configuracion => self.configurar(cx),

@@ -28,6 +28,7 @@ impl Render for Letrero {
 }
 
 /// Para `.tooltip(...)`: `.tooltip(letrero::de("Texto", tema))`.
-pub fn de(texto: &'static str, tema: Tema) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |_, cx| cx.new(|_| Letrero { texto: texto.into(), tema }).into()
+pub fn de(texto: impl Into<gpui_kit::SharedString>, tema: Tema) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let texto = texto.into();
+    move |_, cx| cx.new(|_| Letrero { texto: texto.clone(), tema }).into()
 }

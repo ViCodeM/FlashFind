@@ -30,6 +30,7 @@ mod senal;
 mod sistema;
 mod ventanas;
 mod vista;
+mod vista_previa;
 
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -58,7 +59,7 @@ fn main() -> ExitCode {
         let cerrada = unica::pedir_que_salga(unica::NOMBRE, ESPERA_AL_SALIR);
         return if cerrada { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
-    let Some(unica) = ser_la_unica(orden) else { return ExitCode::SUCCESS };
+    let Some(unica) = ser_la_unica(&orden) else { return ExitCode::SUCCESS };
     let (enviar, recibir) = futures::channel::mpsc::unbounded();
     let canal = Canal::nuevo(enviar);
     gpui_kit::application().with_assets(vista::recursos::Recursos).run(move |cx| {
@@ -77,21 +78,22 @@ const ESPERA_AL_SALIR: Duration = Duration::from_secs(15);
 /// Si ya hay un FlashFind abierto, esta copia no sigue: si se abrió a mano,
 /// antes le pide que muestre la ventana completa. En prueba no se mira: nunca se
 /// despierta la copia real.
-fn ser_la_unica(orden: Orden) -> Option<Option<Unica>> {
+fn ser_la_unica(orden: &Orden) -> Option<Option<Unica>> {
     if prueba::sin_foco() {
         return Some(None);
     }
+    let pedido = pedido_de(orden);
     match unica::tomar(unica::NOMBRE) {
         Ok(Arranque::Primera(unica)) => {
             // Abierto a mano: la ventana completa al momento (con Windows, nada).
-            if orden == Orden::Abrir {
-                unica.pedir_al_arrancar(unica::Pedido::AbrirCompleta);
+            if let Some(pedido) = pedido {
+                unica.pedir_al_arrancar(pedido);
             }
             Some(Some(unica))
         }
         Ok(Arranque::YaAbierta) => {
-            if orden == Orden::Abrir {
-                unica::pedir(unica::NOMBRE, unica::Pedido::AbrirCompleta);
+            if let Some(pedido) = pedido {
+                unica::pedir(unica::NOMBRE, pedido);
             }
             None
         }
@@ -100,6 +102,19 @@ fn ser_la_unica(orden: Orden) -> Option<Option<Unica>> {
             eprintln!("{motivo}");
             Some(None)
         }
+    }
+}
+
+/// Lo que hay que pedirle a la copia que se queda. Una búsqueda deja antes
+/// su texto en el encargo; si no se pudo dejar, al menos abre la ventana.
+fn pedido_de(orden: &Orden) -> Option<unica::Pedido> {
+    match orden {
+        Orden::Abrir => Some(unica::Pedido::AbrirCompleta),
+        Orden::Buscar(texto) => {
+            let dejado = sistema::encargo::carpeta().is_some_and(|c| sistema::encargo::dejar(&c, texto).is_ok());
+            Some(if dejado { unica::Pedido::Buscar } else { unica::Pedido::AbrirCompleta })
+        }
+        Orden::Escondido | Orden::Salir => None,
     }
 }
 

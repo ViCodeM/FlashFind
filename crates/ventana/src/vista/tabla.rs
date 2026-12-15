@@ -99,7 +99,7 @@ pub fn dibujar(d: Datos<'_>, tema: Tema) -> Div {
         .child(
             celda(nombre)
                 .px(px(8.))
-                .child(fila::icono(d.icono.clone(), 18.))
+                .child(fila::icono(d.fila, d.icono.clone(), 18., tema.oscuro))
                 .child(div().min_w_0().truncate().text_color(tema.texto).child(fila::nombre_marcado(&d, &tema))),
         )
         .child(

@@ -7,6 +7,7 @@
 mod dibujo;
 mod indice;
 mod indice_vista;
+mod previa_vista;
 
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, KeyDownEvent, Subscription, TitlebarOptions, Window, WindowBounds,
@@ -28,27 +29,31 @@ pub enum Seccion {
     General,
     Busqueda,
     Indice,
+    VistaPrevia,
     AcercaDe,
 }
 
 impl Seccion {
-    pub const TODAS: [Seccion; 4] = [Seccion::General, Seccion::Busqueda, Seccion::Indice, Seccion::AcercaDe];
+    pub const TODAS: [Seccion; 5] =
+        [Seccion::General, Seccion::Busqueda, Seccion::Indice, Seccion::VistaPrevia, Seccion::AcercaDe];
 
     pub fn nombre(self) -> &'static str {
         match self {
             Seccion::General => "General",
             Seccion::Busqueda => "Búsqueda",
             Seccion::Indice => "Índice",
+            Seccion::VistaPrevia => "Vista previa",
             Seccion::AcercaDe => "Acerca de",
         }
     }
 
-    /// Para las pruebas: `general`, `busqueda`, `indice` o `acerca`.
+    /// Para las pruebas: `general`, `busqueda`, `indice`, `previa` o `acerca`.
     pub fn de_clave(texto: &str) -> Option<Self> {
         match texto {
             "general" => Some(Seccion::General),
             "busqueda" => Some(Seccion::Busqueda),
             "indice" => Some(Seccion::Indice),
+            "previa" => Some(Seccion::VistaPrevia),
             "acerca" => Some(Seccion::AcercaDe),
             _ => None,
         }

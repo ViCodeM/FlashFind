@@ -68,6 +68,8 @@ fn funcion(termino: &Termino, ctx: ContextoTiempo) -> Result<Option<Expresion>, 
         "ruta" | "path" => texto(valor, false, true),
         "regex" if valor.is_empty() => return Err(sin_valor()),
         "regex" => condicion(Condicion::Regex { patron: valor.to_string() }),
+        "dentro" | "in" if valor.is_empty() => return Err(sin_valor()),
+        "dentro" | "in" => condicion(Condicion::Dentro(valor.to_string())),
         "carpeta" | "folder" => de_tipo(TipoEntrada::Carpeta, valor),
         "archivo" | "file" => de_tipo(TipoEntrada::Archivo, valor),
         _ => return Ok(None),
@@ -137,6 +139,15 @@ mod pruebas {
             leer(r"dev\flash"),
             Some(Expresion::Condicion(Condicion::Texto { aguja: r"dev\flash".into(), ambito: Ambito::Ruta }))
         );
+    }
+
+    #[test]
+    fn dentro_de_una_carpeta() {
+        assert_eq!(
+            leer(r#"dentro:"C:\mis fotos""#),
+            Some(Expresion::Condicion(Condicion::Dentro(r"C:\mis fotos".into())))
+        );
+        assert!(leer_consulta("dentro:", CTX).is_err());
     }
 
     #[test]

@@ -37,6 +37,8 @@ pub enum Senal {
     Contestacion(Destino, u64, Result<Respuesta, String>),
     Conexion(Novedad),
     Icono(Clave, Option<Pixeles>),
+    /// Lo que se sacó para la vista previa de la ventana completa.
+    Previa(u64, crate::vista_previa::Contenido),
 }
 
 /// Cada ventana pregunta por su lado: la respuesta vuelve a la que preguntó.

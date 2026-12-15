@@ -12,6 +12,8 @@ use gpui_kit::{
     img, px,
 };
 
+use super::icono_lenguaje;
+use super::lenguajes::Insignia;
 use super::medidas::ALTO_FILA;
 use super::tema::Tema;
 use crate::busqueda::resaltado;
@@ -48,7 +50,7 @@ pub fn dibujar(d: Datos<'_>, tema: &Tema) -> Div {
         .rounded(px(5.))
         .border_1()
         .map(|fila| marcar_si_elegida(fila, d.elegida, tema))
-        .child(icono(d.icono.clone(), 20.))
+        .child(icono(d.fila, d.icono.clone(), 20., tema.oscuro))
         .child(textos)
         .child(dato(formato::tamano(d.fila.tamano, d.fila.es_carpeta), ANCHO_TAMANO, tema))
         .child(dato(formato::fecha(d.fila.modificado, d.hoy), ANCHO_FECHA, tema))
@@ -71,12 +73,38 @@ pub fn nombre_marcado(d: &Datos<'_>, tema: &Tema) -> StyledText {
 }
 
 /// El icono de Windows. Mientras llega, un hueco del mismo tamaño (la fila no brinca).
-pub fn icono(icono: Option<Arc<RenderImage>>, lado: f32) -> impl IntoElement {
+/// Los archivos de código llevan en su lugar el icono de su lenguaje (como en
+/// VS Code) o, si el tema no tiene uno, la insignia de colores.
+pub fn icono(fila: &Fila, icono: Option<Arc<RenderImage>>, lado: f32, oscuro: bool) -> impl IntoElement {
     let caja = div().size(px(lado)).flex_none();
+    if let Some(imagen) = (!fila.es_carpeta).then(|| icono_lenguaje::de(&fila.nombre, oscuro)).flatten() {
+        return caja.child(img(ImageSource::Image(imagen)).size(px(lado)));
+    }
+    if let Some(insignia) = (!fila.es_carpeta).then(|| Insignia::de(&fila.nombre)).flatten() {
+        return caja.child(dibujar_insignia(insignia, lado));
+    }
     match icono {
         Some(imagen) => caja.child(img(ImageSource::Render(imagen)).size(px(lado))),
         None => caja,
     }
+}
+
+/// Un cuadrito redondeado del color del lenguaje con su abreviatura.
+fn dibujar_insignia(insignia: Insignia, lado: f32) -> Div {
+    let letra = if insignia.texto_oscuro() { gpui_kit::rgb(0x1E1E1E) } else { gpui_kit::rgb(0xFFFFFF) };
+    let tamano = if insignia.texto.chars().count() > 2 { lado * 0.36 } else { lado * 0.46 };
+    div()
+        .size(px(lado))
+        .rounded(px(lado * 0.2))
+        .bg(gpui_kit::rgb(insignia.color))
+        .text_color(letra)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(tamano))
+        .font_weight(FontWeight::BOLD)
+        .line_height(px(lado))
+        .child(insignia.texto)
 }
 
 fn dato(texto: String, ancho: f32, tema: &Tema) -> Div {

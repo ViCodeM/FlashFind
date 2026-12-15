@@ -3,8 +3,10 @@
 //! una tabla que se ordena por columna. Se abre con «Ver todos». Cómo se
 //! dibuja está en `dibujo`.
 
+mod acciones_previa;
 mod dibujo;
 mod lugar;
+mod previa;
 
 use std::sync::Arc;
 
@@ -43,7 +45,9 @@ pub struct Completa {
     pub(crate) operaciones: Operaciones,
     /// El panel de «Filtros».
     pub(crate) filtros: PanelDeFiltros,
-    nativa: Option<Nativa>,
+    pub(crate) nativa: Option<Nativa>,
+    /// El panel de la derecha con la vista previa del archivo elegido.
+    pub(crate) previa: crate::vista_previa::VistaPrevia,
     /// Cómo la dejó el usuario (sin contar minimizada): se guarda al cerrar.
     lugar: lugar::LugarCompleta,
     _avisos: Vec<Subscription>,
@@ -77,6 +81,10 @@ impl Completa {
         let entrada = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar archivos y carpetas"));
         let avisos = Self::escuchar(&entrada, &compartido, window, cx);
         let buscador = Buscador::nuevo(trabajador);
+        let ancho = compartido.read(cx).ajustes.elegido().previa.ancho;
+        let c = canal.clone();
+        let previa =
+            crate::vista_previa::VistaPrevia::lanzar(ancho, move |n, contenido| c.mandar(Senal::Previa(n, contenido)));
         Self::guardar_al_cerrar(window, cx);
         let mut completa = Self {
             entrada,
@@ -88,6 +96,7 @@ impl Completa {
             operaciones: Operaciones::default(),
             filtros: PanelDeFiltros::default(),
             nativa: Nativa::de(window),
+            previa,
             lugar: lugar::LugarCompleta::de(window.window_bounds()),
             _avisos: avisos,
         };
@@ -186,6 +195,11 @@ impl Completa {
             return;
         }
         let golpe = &evento.keystroke;
+        if golpe.key == "p" && golpe.modifiers.alt && !golpe.modifiers.control {
+            self.alternar_previa(cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.filtros.abierto && golpe.key == "escape" {
             self.cerrar_filtros(window, cx);
             cx.stop_propagation();
