@@ -9,8 +9,8 @@
 //! - `*.rs`, `inf?rme` → comodines contra el nombre completo.
 //! - Con `\` o `/` el texto se busca en la ruta completa.
 //! - Funciones: `ext:jpg;png`, `tamano:>10mb`, `fecha:hoy`, `ruta:dev`,
-//!   `regex:^a.+z$`, `carpeta:`, `archivo:` (también en inglés: `size:`,
-//!   `dm:`, `path:`, `folder:`, `file:`).
+//!   `regex:^a.+z$`, `carpeta:`, `archivo:`, `dentro:C:\fotos` (también en
+//!   inglés: `size:`, `dm:`, `path:`, `folder:`, `file:`, `in:`).
 
 mod lector;
 mod tokens;
@@ -55,6 +55,8 @@ pub enum Condicion {
     /// Segundos Unix UTC, ambos extremos incluidos.
     Fecha(Rango<i64>),
     Tipo(TipoEntrada),
+    /// Dentro de esa carpeta o de sus subcarpetas (sin contarla a ella).
+    Dentro(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

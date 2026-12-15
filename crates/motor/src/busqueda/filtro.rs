@@ -24,12 +24,21 @@ enum Nodo {
 
 enum Hoja {
     // En caja: el buscador precalculado ocupa cientos de bytes.
-    Texto { aguja: Box<Finder<'static>>, ambito: Ambito, palabra: bool },
-    Patron { regex: Regex, ambito: Ambito },
+    Texto {
+        aguja: Box<Finder<'static>>,
+        ambito: Ambito,
+        palabra: bool,
+    },
+    Patron {
+        regex: Regex,
+        ambito: Ambito,
+    },
     Extension(Vec<String>),
     Tamano(Rango<u64>),
     Fecha(Rango<i64>),
     Tipo(TipoEntrada),
+    /// La carpeta en minúsculas, sin separador al final.
+    Dentro(String),
 }
 
 /// Espacio de trabajo de un hilo, reutilizado entrada tras entrada: ahí se
@@ -84,6 +93,18 @@ impl<E: Entradas + ?Sized> Candidato<'_, E> {
             Ambito::Nombre => self.indice.nombre(self.id),
             Ambito::Ruta => self.ruta(),
         }
+    }
+
+    /// La carpeta que contiene a la entrada, siempre en minúsculas: en
+    /// Windows las rutas no distinguen mayúsculas.
+    fn carpeta_en_minusculas(&mut self) -> &str {
+        let e = &mut *self.espacio;
+        e.tener_carpeta(self.indice, self.id, self.minusculas);
+        if self.minusculas {
+            return &e.carpeta;
+        }
+        minusculas(&e.carpeta, &mut e.tal_cual);
+        &e.tal_cual
     }
 
     fn nombre_en_minusculas(&mut self) -> &str {
@@ -196,19 +217,28 @@ impl Hoja {
             Hoja::Extension(lista) => extension(c.nombre_en_minusculas()).is_some_and(|e| lista.iter().any(|x| x == e)),
             Hoja::Texto { aguja, ambito, palabra } => contiene(c.texto(*ambito).as_bytes(), aguja, *palabra),
             Hoja::Patron { regex, ambito } => regex.is_match(c.texto(*ambito)),
+            Hoja::Dentro(prefijo) => {
+                let separador = c.indice.separador();
+                esta_dentro(c.carpeta_en_minusculas(), prefijo, separador)
+            }
         }
     }
 
     fn costo(&self) -> u8 {
         match self {
             Hoja::Tamano(_) | Hoja::Fecha(_) | Hoja::Tipo(_) => 0,
-            Hoja::Extension(_) => 1,
+            Hoja::Extension(_) | Hoja::Dentro(_) => 1,
             Hoja::Texto { ambito: Ambito::Nombre, .. } => 2,
             Hoja::Patron { ambito: Ambito::Nombre, .. } => 3,
             Hoja::Texto { ambito: Ambito::Ruta, .. } => 4,
             Hoja::Patron { ambito: Ambito::Ruta, .. } => 5,
         }
     }
+}
+
+/// `carpeta` es `prefijo` o queda debajo de él.
+fn esta_dentro(carpeta: &str, prefijo: &str, separador: char) -> bool {
+    carpeta.strip_prefix(prefijo).is_some_and(|resto| resto.is_empty() || resto.starts_with(separador))
 }
 
 fn extension(nombre: &str) -> Option<&str> {
@@ -269,7 +299,13 @@ impl Preparador {
             Condicion::Tamano(rango) => Hoja::Tamano(*rango),
             Condicion::Fecha(rango) => Hoja::Fecha(*rango),
             Condicion::Tipo(tipo) => Hoja::Tipo(*tipo),
+            Condicion::Dentro(carpeta) => Hoja::Dentro(self.carpeta(carpeta)),
         })
+    }
+
+    fn carpeta(&self, texto: &str) -> String {
+        let texto = en_minusculas(&self.separadores(texto, Ambito::Ruta));
+        texto.trim_end_matches(self.separador).to_string()
     }
 
     fn aguja(&self, texto: &str, ambito: Ambito) -> String {
@@ -321,6 +357,14 @@ mod pruebas {
         assert!(!re.is_match("main.rs.bak"));
         let re = Regex::new(&comodin_a_regex("a?c(1)")).unwrap();
         assert!(re.is_match("abc(1)"));
+    }
+
+    #[test]
+    fn dentro_mira_carpetas_enteras() {
+        assert!(esta_dentro(r"c:\fotos", r"c:\fotos", '\\'));
+        assert!(esta_dentro(r"c:\fotos\2026", r"c:\fotos", '\\'));
+        assert!(!esta_dentro(r"c:\fotos viejas", r"c:\fotos", '\\'));
+        assert!(esta_dentro(r"c:\", "c:", '\\'));
     }
 
     #[test]

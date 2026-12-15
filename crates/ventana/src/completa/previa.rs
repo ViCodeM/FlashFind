@@ -1,0 +1,392 @@
+//! El panel de vista previa a la derecha de la tabla: se abre y se cierra
+//! (botón de la cabeza, su «×» o Alt+P), se ensancha arrastrando su borde
+//! izquierdo y sus detalles se pliegan. Todo se recuerda en los ajustes.
+
+use chrono::Local;
+use gpui_kit::component::Icon;
+use gpui_kit::component::text::TextView;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::{
+    AnyElement, Context, CursorStyle, DispatchPhase, Div, HighlightStyle, ImageSource, InteractiveElement, IntoElement,
+    MouseButton, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement, StatefulInteractiveElement, Styled,
+    StyledImage, StyledText, Window, canvas, div, img, px,
+};
+
+use super::Completa;
+use crate::busqueda::estado::ruta_de;
+use crate::formato;
+use crate::sistema::visor::Lugar;
+use crate::vista::tema::Tema;
+use crate::vista_previa::{AjustesPrevia, Mostrado, Tramo, ajustes::ANCHO_MINIMO};
+
+/// La franja que se toma para cambiar el ancho.
+const FRANJA: f32 = 8.;
+/// El margen de la ventana a la derecha del panel.
+const MARGEN: f32 = 16.;
+/// Lo menos que le queda a la tabla.
+const TABLA_MINIMA: f32 = 320.;
+
+pub(super) type Icono = gpui_kit::assets::IconName;
+
+impl Completa {
+    pub(crate) fn ajustes_previa(&self, cx: &gpui_kit::App) -> AjustesPrevia {
+        self.compartido.read(cx).ajustes.elegido().previa.clone()
+    }
+
+    /// Abre o cierra el panel. Cerrado no guarda nada en memoria.
+    pub(crate) fn alternar_previa(&mut self, cx: &mut Context<Self>) {
+        let abierta = !self.ajustes_previa(cx).abierta;
+        self.compartido.update(cx, |c, cx| c.ajustar(|e| e.previa.abierta = abierta, cx));
+        if !abierta {
+            self.previa.soltar();
+        }
+        cx.notify();
+    }
+
+    fn alternar_detalles(&mut self, cx: &mut Context<Self>) {
+        self.compartido.update(cx, |c, cx| c.ajustar(|e| e.previa.detalles = !e.previa.detalles, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn recibir_previa(
+        &mut self,
+        numero: u64,
+        contenido: crate::vista_previa::Contenido,
+        cx: &mut Context<Self>,
+    ) {
+        if self.previa.recibir(numero, contenido) {
+            cx.notify();
+        }
+    }
+
+    /// Pide la vista previa de la fila elegida si cambió. Se llama al dibujar.
+    pub(crate) fn seguir_la_seleccion(&mut self, ajustes: &AjustesPrevia) {
+        if ajustes.abierta {
+            let fila = self.buscador.busqueda.seleccionada().cloned();
+            self.previa.seguir(fila.as_ref(), ajustes, self.tema.oscuro);
+        }
+    }
+
+    /// Mientras se arrastra, el borde sigue al cursor; al soltar se guarda.
+    fn arrastrar(&mut self, window: &Window, x: f32, cx: &mut Context<Self>) {
+        let ancho_ventana = f32::from(window.viewport_size().width);
+        let maximo = (ancho_ventana - TABLA_MINIMA - 2. * MARGEN).max(ANCHO_MINIMO as f32);
+        self.previa.ancho = AjustesPrevia::ancho_valido((ancho_ventana - MARGEN - x).min(maximo)) as f32;
+        cx.notify();
+    }
+
+    fn soltar_borde(&mut self, cx: &mut Context<Self>) {
+        self.previa.arrastrando = false;
+        let ancho = AjustesPrevia::ancho_valido(self.previa.ancho);
+        self.compartido.update(cx, |c, cx| c.ajustar(|e| e.previa.ancho = ancho, cx));
+        cx.notify();
+    }
+
+    /// El botón de la cabeza que abre y cierra el panel.
+    pub(crate) fn boton_previa(&self, abierta: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let tema = self.tema;
+        let icono = if abierta { Icono::PanelRightClose } else { Icono::PanelRightOpen };
+        let letrero = if abierta { "Ocultar vista previa (Alt+P)" } else { "Mostrar vista previa (Alt+P)" };
+        div()
+            .id("previa")
+            .flex_none()
+            .size(px(32.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(5.))
+            .border_1()
+            .border_color(tema.borde)
+            .text_color(if abierta { tema.acento } else { tema.tenue })
+            .cursor_pointer()
+            .hover(|b| b.bg(tema.seleccion).text_color(tema.texto))
+            .child(Icon::new(icono).size(px(16.)))
+            .tooltip(crate::vista::letrero::de(letrero, tema))
+            .on_click(cx.listener(|c, _, _, cx| c.alternar_previa(cx)))
+    }
+
+    /// La franja para arrastrar y el panel, si está abierto.
+    pub(crate) fn previa(&mut self, ajustes: &AjustesPrevia, tapado: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if !ajustes.abierta {
+            return Vec::new();
+        }
+        if !self.previa.arrastrando {
+            self.previa.ancho = ajustes.ancho as f32;
+        }
+        vec![self.franja(cx).into_any_element(), self.panel(ajustes, tapado, cx).into_any_element()]
+    }
+
+    fn franja(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tema = self.tema;
+        let arrastrando = self.previa.arrastrando;
+        div()
+            .id("borde-previa")
+            .flex_none()
+            .w(px(FRANJA))
+            .h_full()
+            .flex()
+            .justify_center()
+            .cursor(CursorStyle::ResizeLeftRight)
+            .child(div().w(px(2.)).h_full().rounded(px(1.)).when(arrastrando, |d| d.bg(tema.acento)))
+            .hover(|d| d.bg(tema.seleccion))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|c, _, _, cx| {
+                    c.previa.arrastrando = true;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .when(arrastrando, |d| d.child(seguir_al_cursor(cx)))
+    }
+
+    fn panel(&mut self, ajustes: &AjustesPrevia, tapado: bool, cx: &mut Context<Self>) -> Div {
+        let tema = self.tema;
+        let fila = self.buscador.busqueda.seleccionada().cloned();
+        let nombre = fila.as_ref().map_or_else(String::new, |f| f.nombre.clone());
+        div()
+            .flex_none()
+            .w(px(self.previa.ancho))
+            .h_full()
+            .flex()
+            .flex_col()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(tema.borde)
+            .bg(tema.fondo)
+            .overflow_hidden()
+            .child(self.titulo(nombre, cx))
+            .child(self.vista(tapado, cx))
+            .children(fila.as_ref().map(|f| self.detalles(f, ajustes.detalles, cx)))
+            .children(fila.map(|_| self.acciones_previa(cx)))
+    }
+
+    fn titulo(&self, nombre: String, cx: &mut Context<Self>) -> Div {
+        let tema = self.tema;
+        let cerrar = div()
+            .id("cerrar-previa")
+            .flex_none()
+            .size(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .text_color(tema.tenue)
+            .cursor_pointer()
+            .hover(|b| b.bg(tema.seleccion).text_color(tema.texto))
+            .child(Icon::new(Icono::X).size(px(14.)))
+            .tooltip(crate::vista::letrero::de("Ocultar vista previa (Alt+P)", tema))
+            .on_click(cx.listener(|c, _, _, cx| c.alternar_previa(cx)));
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .h(px(36.))
+            .pl(px(12.))
+            .pr(px(6.))
+            .border_b_1()
+            .border_color(tema.separador)
+            .text_size(px(13.))
+            .child(div().flex_1().min_w_0().truncate().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(nombre))
+            .child(cerrar)
+    }
+
+    /// Lo que se muestra del archivo. El visor de Windows es una ventana
+    /// aparte: se coloca donde quedó este hueco y se quita si algo lo tapa.
+    fn vista(&mut self, tapado: bool, cx: &mut Context<Self>) -> AnyElement {
+        let tema = self.tema;
+        let caja = div().flex_1().min_h_0().w_full().relative().overflow_hidden();
+        if tapado || !matches!(self.previa.mostrado, Mostrado::Visor) {
+            self.previa.hueco.borrow_mut().quitar();
+        }
+        match &self.previa.mostrado {
+            Mostrado::Imagen(imagen) => caja
+                .p(px(8.))
+                .child(img(ImageSource::Render(imagen.clone())).size_full().object_fit(ObjectFit::Contain))
+                .into_any_element(),
+            Mostrado::Texto(texto, tramos) => codigo(caja, texto, tramos),
+            Mostrado::Markdown(texto) => markdown(caja, texto, tema),
+            Mostrado::Visor if !tapado => caja.child(self.hueco_del_visor(cx)).into_any_element(),
+            Mostrado::Visor => aviso(caja, "", tema),
+            Mostrado::Cargando => aviso(caja, "Cargando…", tema),
+            Mostrado::Nada(motivo) => aviso(caja, motivo, tema),
+        }
+    }
+
+    /// Un lienzo vacío que, al pintarse, deja el visor justo encima.
+    fn hueco_del_visor(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let hueco = self.previa.hueco.clone();
+        let ruta = self.previa.ruta().map(std::path::Path::to_path_buf);
+        let padre = self.nativa.map(|n| n.crudo());
+        let _ = cx;
+        canvas(
+            |_, _, _| {},
+            move |limites, _, window, _| {
+                let (Some(ruta), Some(padre)) = (&ruta, padre) else { return };
+                let escala = window.scale_factor();
+                let a_fisico = |v: gpui_kit::Pixels| (f32::from(v) * escala).round() as i32;
+                let lugar = Lugar {
+                    x: a_fisico(limites.origin.x),
+                    y: a_fisico(limites.origin.y),
+                    ancho: a_fisico(limites.size.width),
+                    alto: a_fisico(limites.size.height),
+                };
+                hueco.borrow_mut().poner(padre, lugar, ruta);
+            },
+        )
+        .size_full()
+    }
+
+    fn detalles(&self, f: &flashfind_protocolo::Fila, abiertos: bool, cx: &mut Context<Self>) -> Div {
+        let tema = self.tema;
+        let flecha = if abiertos { Icono::ChevronDown } else { Icono::ChevronRight };
+        let cabeza = div()
+            .id("detalles-previa")
+            .flex()
+            .items_center()
+            .gap_1()
+            .h(px(32.))
+            .px(px(10.))
+            .text_size(px(12.))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .hover(|d| d.bg(tema.seleccion))
+            .child(Icon::new(flecha).size(px(14.)).text_color(tema.tenue))
+            .child("Detalles")
+            .on_click(cx.listener(|c, _, _, cx| c.alternar_detalles(cx)));
+        let hoy = Local::now().date_naive();
+        let tipo = tipo_de(f);
+        let ubicacion = ruta_de(f).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        div().flex_none().flex().flex_col().border_t_1().border_color(tema.separador).child(cabeza).when(
+            abiertos,
+            |d| {
+                d.pb(px(8.))
+                    .child(dato("Tipo", tipo, tema))
+                    .when(!f.es_carpeta, |d| d.child(dato("Tamaño", formato::tamano(f.tamano, false), tema)))
+                    .child(dato("Modificado", formato::fecha(f.modificado, hoy), tema))
+                    .child(dato("Ubicación", ubicacion, tema))
+            },
+        )
+    }
+}
+
+fn tipo_de(f: &flashfind_protocolo::Fila) -> String {
+    if f.es_carpeta {
+        return "Carpeta".into();
+    }
+    match f.nombre.rsplit_once('.') {
+        Some((_, ext)) if !ext.is_empty() => format!("Archivo {}", ext.to_uppercase()),
+        _ => "Archivo".into(),
+    }
+}
+
+fn dato(nombre: &'static str, valor: String, tema: Tema) -> Div {
+    div()
+        .flex()
+        .gap_2()
+        .px(px(12.))
+        .py(px(3.))
+        .text_size(px(12.))
+        .child(div().flex_none().w(px(84.)).text_color(tema.tenue).child(nombre))
+        .child(div().flex_1().min_w_0().truncate().child(valor))
+}
+
+/// Texto y código: letra de ancho fijo, sin partir renglones, con colores.
+fn codigo(caja: Div, texto: &gpui_kit::SharedString, tramos: &[Tramo]) -> AnyElement {
+    let contenido = div()
+        .id("texto-previa")
+        .size_full()
+        .overflow_scroll()
+        .p(px(10.))
+        .font_family("Cascadia Mono")
+        .text_size(px(12.))
+        .whitespace_nowrap()
+        .child(con_color(texto, tramos));
+    caja.child(contenido).into_any_element()
+}
+
+/// Markdown con formato: títulos, listas, tablas y bloques de código.
+fn markdown(caja: Div, texto: &gpui_kit::SharedString, tema: Tema) -> AnyElement {
+    let contenido = div()
+        .id("markdown-previa")
+        .size_full()
+        .overflow_y_scroll()
+        .p(px(12.))
+        .text_size(px(13.))
+        .text_color(tema.texto)
+        .child(TextView::markdown("markdown", texto.clone()).selectable(true));
+    caja.child(contenido).into_any_element()
+}
+
+/// El texto con los colores de su lenguaje; sin tramos, en el color normal.
+fn con_color(texto: &gpui_kit::SharedString, tramos: &[Tramo]) -> StyledText {
+    let estilos = tramos.iter().map(|t| {
+        let estilo = HighlightStyle {
+            color: Some(gpui_kit::rgb(t.color).into()),
+            font_weight: t.negrita.then_some(gpui_kit::FontWeight::BOLD),
+            font_style: t.cursiva.then_some(gpui_kit::FontStyle::Italic),
+            ..Default::default()
+        };
+        (t.rango.clone(), estilo)
+    });
+    StyledText::new(texto.clone()).with_highlights(estilos)
+}
+
+fn aviso(caja: Div, texto: &'static str, tema: Tema) -> AnyElement {
+    caja.flex()
+        .items_center()
+        .justify_center()
+        .p(px(16.))
+        .text_size(px(12.))
+        .text_color(tema.tenue)
+        .child(texto)
+        .into_any_element()
+}
+
+/// Mientras se arrastra el borde se escucha en toda la ventana: el cursor
+/// sale enseguida de la franja.
+fn seguir_al_cursor(cx: &mut Context<Completa>) -> impl IntoElement {
+    let completa = cx.entity();
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let al_mover = completa.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, fase, window, cx| {
+                if fase == DispatchPhase::Bubble {
+                    al_mover.update(cx, |c, cx| c.arrastrar(window, f32::from(e.position.x), cx));
+                }
+            });
+            let al_soltar = completa.clone();
+            window.on_mouse_event(move |e: &MouseUpEvent, fase, _, cx| {
+                if fase == DispatchPhase::Bubble && e.button == MouseButton::Left {
+                    al_soltar.update(cx, |c, cx| c.soltar_borde(cx));
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn fila(nombre: &str, es_carpeta: bool) -> flashfind_protocolo::Fila {
+        flashfind_protocolo::Fila {
+            nombre: nombre.into(),
+            carpeta: r"C:\x".into(),
+            es_carpeta,
+            tamano: 0,
+            modificado: 0,
+        }
+    }
+
+    #[test]
+    fn el_tipo_como_en_el_explorador() {
+        assert_eq!(tipo_de(&fila("foto.jpg", false)), "Archivo JPG");
+        assert_eq!(tipo_de(&fila("LEEME", false)), "Archivo");
+        assert_eq!(tipo_de(&fila("fotos", true)), "Carpeta");
+    }
+}

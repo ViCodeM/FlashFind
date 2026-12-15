@@ -198,3 +198,15 @@ fn con_muchos_resultados_la_pagina_sale_exacta() {
         assert_eq!(nombres, deberian, "desde {desde}");
     }
 }
+
+#[test]
+fn dentro_solo_lo_de_esa_carpeta_y_sus_subcarpetas() {
+    let por_nombre = |t: &str| nombres(&indice(), t, Orden::Nombre, Direccion::Ascendente);
+    assert_eq!(por_nombre(r"dentro:c:\dev\FOTOS"), ["mi informe.png", "playa.JPG"]);
+    assert_eq!(
+        por_nombre(r"informe dentro:C:\Dev\"),
+        ["Informe Final.docx", "informe.pdf", "mi informe.png", "preinforme.txt"]
+    );
+    assert!(por_nombre(r"dentro:C:\Dev\Flash").is_empty(), "una carpeta a medias no cuenta");
+    assert_eq!(por_nombre(r"dentro:C:/Dev/FlashFind"), ["Informe Final.docx", "informe.pdf", "preinforme.txt"]);
+}

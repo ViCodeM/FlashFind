@@ -108,10 +108,18 @@ fn imagen(p: Pixeles) -> Option<Arc<RenderImage>> {
 }
 
 #[cfg(windows)]
+pub(crate) use windows::pixeles_de_mapa;
+
+/// Para pasar a la pantalla una imagen ya leída (la miniatura del panel).
+pub fn a_imagen(p: Pixeles) -> Option<Arc<RenderImage>> {
+    imagen(p)
+}
+
+#[cfg(windows)]
 mod windows {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-        GetDIBits, GetObjectW,
+        GetDIBits, GetObjectW, HBITMAP,
     };
     use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -152,15 +160,26 @@ mod windows {
     }
 
     fn leer(icono: HICON) -> Option<Pixeles> {
-        // SAFETY: llamadas GDI con estructuras inicializadas; los mapas de
-        // bits y el contexto se liberan antes de salir.
+        // SAFETY: estructura inicializada; los mapas de bits se liberan antes de salir.
         unsafe {
             let mut info: ICONINFO = std::mem::zeroed();
             if GetIconInfo(icono, &mut info) == 0 {
                 return None;
             }
+            let pixeles = pixeles_de_mapa(info.hbmColor);
+            DeleteObject(info.hbmColor);
+            DeleteObject(info.hbmMask);
+            pixeles
+        }
+    }
+
+    /// Los píxeles de un mapa de bits de Windows (no lo libera: es de quien llama).
+    pub fn pixeles_de_mapa(mapa_de_bits: HBITMAP) -> Option<Pixeles> {
+        // SAFETY: llamadas GDI con estructuras inicializadas; el contexto se
+        // libera antes de salir.
+        unsafe {
             let mut mapa: BITMAP = std::mem::zeroed();
-            GetObjectW(info.hbmColor, size_of::<BITMAP>() as i32, (&raw mut mapa).cast());
+            GetObjectW(mapa_de_bits, size_of::<BITMAP>() as i32, (&raw mut mapa).cast());
             let (ancho, alto) = (mapa.bmWidth, mapa.bmHeight);
             let mut bmi: BITMAPINFO = std::mem::zeroed();
             bmi.bmiHeader = BITMAPINFOHEADER {
@@ -175,10 +194,8 @@ mod windows {
             let mut bgra = vec![0u8; (ancho.max(0) * alto.max(0) * 4) as usize];
             let contexto = CreateCompatibleDC(std::ptr::null_mut());
             let filas =
-                GetDIBits(contexto, info.hbmColor, 0, alto as u32, bgra.as_mut_ptr().cast(), &mut bmi, DIB_RGB_COLORS);
+                GetDIBits(contexto, mapa_de_bits, 0, alto as u32, bgra.as_mut_ptr().cast(), &mut bmi, DIB_RGB_COLORS);
             DeleteDC(contexto);
-            DeleteObject(info.hbmColor);
-            DeleteObject(info.hbmMask);
             if filas == 0 || bgra.is_empty() {
                 return None;
             }

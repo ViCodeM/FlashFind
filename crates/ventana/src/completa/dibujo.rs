@@ -23,6 +23,11 @@ use crate::vista::{dialogo, menu, partes};
 impl Render for Completa {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tema = self.tema;
+        let ajustes = self.ajustes_previa(cx);
+        self.seguir_la_seleccion(&ajustes);
+        let tapado = self.filtros.abierto || self.operaciones.menu.is_some() || self.operaciones.dialogo.is_some();
+        let previa = self.previa(&ajustes, tapado, cx);
+        let cuerpo = div().flex_1().min_h_0().flex().child(self.tabla(cx)).children(previa);
         div()
             .id("completa")
             .relative()
@@ -36,9 +41,9 @@ impl Render for Completa {
             .text_color(tema.texto)
             .font_family("Segoe UI")
             .capture_key_down(cx.listener(Self::tecla))
-            .child(self.cabeza(cx))
+            .child(self.cabeza(ajustes.abierta, cx))
             .children(filtros::etiquetas(self, cx))
-            .child(self.tabla(cx))
+            .child(cuerpo)
             .child(self.pie(cx))
             .when(self.filtros.abierto, |raiz| raiz.child(filtros::panel(self, window, cx)))
             .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
@@ -66,7 +71,7 @@ fn engrane(tema: Tema) -> gpui_kit::Stateful<Div> {
 
 impl Completa {
     /// El campo como los de Nucleo: tarjeta con borde; «Aa» y «ab» al lado.
-    fn cabeza(&self, cx: &mut Context<Self>) -> Div {
+    fn cabeza(&self, previa_abierta: bool, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
         let configurar = engrane(tema)
             .tooltip(crate::vista::letrero::de("Configuración", tema))
@@ -79,6 +84,7 @@ impl Completa {
             .child(self.campo())
             .children(partes::aa_y_ab(&self.buscador.busqueda, tema, Self::alternar, cx))
             .child(filtros::boton(self, cx))
+            .child(self.boton_previa(previa_abierta, cx))
             .child(configurar)
     }
 
@@ -119,6 +125,7 @@ impl Completa {
         let encabezados = tabla::fila_de_encabezados(tema).children(columnas).child(tabla::hueco_del_menu());
         div()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
@@ -193,6 +200,6 @@ impl Completa {
             .child(partes::cuenta_o_aviso(busqueda, &self.operaciones, tema))
             .children(partes::opciones_prendidas(busqueda).map(|texto| div().text_color(tema.acento).child(texto)))
             .child(div().flex_1())
-            .child("Doble clic o Enter abre · Ctrl+Enter abre la carpeta · Clic en una columna ordena")
+            .child("Doble clic o Enter abre · Ctrl+Enter abre la carpeta · Clic en una columna ordena · Alt+P vista previa")
     }
 }

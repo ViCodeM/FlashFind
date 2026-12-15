@@ -4,10 +4,13 @@
 pub mod acciones;
 pub mod atajo;
 pub mod bandeja;
+pub mod encargo;
 pub mod iconos;
 pub mod inicio;
+pub mod miniatura;
 pub mod recorte;
 pub mod red;
 pub mod unica;
 pub mod unidades;
 pub mod ventana;
+pub mod visor;

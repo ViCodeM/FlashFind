@@ -30,16 +30,18 @@ pub enum Arranque {
 pub enum Pedido {
     /// Abrir la ventana completa (el programa se abrió desde su icono).
     AbrirCompleta,
+    /// Abrir la ventana completa con la búsqueda que dejó en `encargo`.
+    Buscar,
     Salir,
 }
 
-const PEDIDOS: [Pedido; 2] = [Pedido::AbrirCompleta, Pedido::Salir];
+const PEDIDOS: [Pedido; 3] = [Pedido::AbrirCompleta, Pedido::Buscar, Pedido::Salir];
 
 /// Mientras exista, esta copia es la única.
 pub struct Unica {
     candado: usize,
     /// Un evento por pedido, en el orden de `PEDIDOS`.
-    eventos: [usize; 2],
+    eventos: [usize; 3],
 }
 
 /// Intenta ser la copia única con ese nombre.
@@ -60,7 +62,7 @@ pub fn tomar(nombre: &str) -> Result<Arranque, String> {
         return Ok(Arranque::YaAbierta);
     }
     // Desde aquí, si algo falla, Drop cierra lo que ya se abrió.
-    let mut unica = Unica { candado: candado as usize, eventos: [0; 2] };
+    let mut unica = Unica { candado: candado as usize, eventos: [0; 3] };
     for (i, pedido) in PEDIDOS.iter().enumerate() {
         let texto = ancho(&nombre_del_evento(nombre, *pedido));
         // SAFETY: igual que arriba; reinicio automático y empieza apagado.
@@ -131,7 +133,8 @@ impl Unica {
             let handles = eventos.map(|e| e as HANDLE);
             loop {
                 // SAFETY: los eventos viven lo que vive el programa (Unica se guarda hasta salir).
-                let cual = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) } as usize;
+                let cual =
+                    unsafe { WaitForMultipleObjects(PEDIDOS.len() as u32, handles.as_ptr(), 0, INFINITE) } as usize;
                 let Some(pedido) = PEDIDOS.get(cual) else { return };
                 al_pedir(*pedido);
             }
@@ -184,7 +187,7 @@ mod pruebas {
         let Arranque::Primera(unica) = tomar(&n).unwrap() else { panic!("debía ser la primera") };
         let (enviar, recibir) = mpsc::channel();
         unica.escuchar(move |pedido| enviar.send(pedido).unwrap());
-        for pedido in [Pedido::AbrirCompleta, Pedido::Salir, Pedido::AbrirCompleta] {
+        for pedido in [Pedido::AbrirCompleta, Pedido::Buscar, Pedido::Salir, Pedido::AbrirCompleta] {
             assert!(pedir(&n, pedido));
             assert_eq!(recibir.recv_timeout(Duration::from_secs(5)), Ok(pedido));
         }

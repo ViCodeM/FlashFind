@@ -89,6 +89,11 @@ impl Nativa {
     }
 
     #[cfg(windows)]
+    /// El HWND, para colgarle ventanas hijas (el visor de la vista previa).
+    pub fn crudo(self) -> isize {
+        self.0
+    }
+
     fn hwnd(self) -> windows_sys::Win32::Foundation::HWND {
         self.0 as _
     }

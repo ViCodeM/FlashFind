@@ -2,3 +2,4 @@
 /herramientas/*/target
 /herramientas/*/Cargo.lock
 *.ffidx
+/herramientas/sintaxis/gramaticas

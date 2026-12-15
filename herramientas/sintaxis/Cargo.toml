@@ -1,0 +1,13 @@
+[package]
+name = "juntar-sintaxis"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Junta las gramáticas de colores (las de bat y las de pysyntect) en crates/ventana/sintaxis/sintaxis.packdump. Se corre a mano."
+
+# Fuera del workspace: no es parte del programa.
+[workspace]
+
+[dependencies]
+syntect = { version = "5.3.0", default-features = false, features = ["default-fancy"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }

@@ -73,6 +73,7 @@ impl Configuracion {
             Seccion::General => self.general(cx),
             Seccion::Busqueda => self.busqueda(cx),
             Seccion::Indice => self.seccion_indice(cx),
+            Seccion::VistaPrevia => self.seccion_previa(cx),
             Seccion::AcercaDe => acerca_de(self.tema),
         }
     }
@@ -212,6 +213,7 @@ fn opcion_lateral(seccion: Seccion, elegida: bool, tema: Tema) -> Stateful<Div> 
         Seccion::General => gpui_kit::assets::IconName::Settings,
         Seccion::Busqueda => gpui_kit::assets::IconName::Search,
         Seccion::Indice => gpui_kit::assets::IconName::HardDrive,
+        Seccion::VistaPrevia => gpui_kit::assets::IconName::PanelRight,
         Seccion::AcercaDe => gpui_kit::assets::IconName::Info,
     };
     let base = div()
@@ -243,7 +245,19 @@ fn acerca_de(tema: Tema) -> AnyElement {
                 .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("FlashFind"))
                 .child(div().text_color(tema.tenue).child(format!("Versión {}", env!("CARGO_PKG_VERSION"))))
                 .child("Busca archivos y carpetas al instante en todas tus unidades.")
-                .child(div().text_color(tema.tenue).child("Desarrollado por Ing. Víctor Maldonado")),
+                .child(div().text_color(tema.tenue).child("Desarrollado por Ing. Víctor Maldonado"))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(tema.tenue)
+                        .child("Iconos de archivos: Material Icon Theme, © Material Extensions, licencia MIT."),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(tema.tenue)
+                        .child("Colores del código: gramáticas de bat (two-face) y pysyntect, licencia MIT."),
+                ),
         )
         .into_any_element()
 }
@@ -277,7 +291,7 @@ pub(super) fn fila(titulo: &'static str, ayuda: impl Into<SharedString>, control
 }
 
 /// Prendido: azul con el círculo a la derecha.
-fn interruptor(id: &'static str, prendido: bool, tema: Tema) -> Stateful<Div> {
+pub(super) fn interruptor(id: &'static str, prendido: bool, tema: Tema) -> Stateful<Div> {
     div()
         .id(id)
         .w(px(40.))
