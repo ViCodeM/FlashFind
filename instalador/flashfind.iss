@@ -11,6 +11,9 @@
 #ifndef Version
   #error Falta la versión: usa instalador\construir.ps1
 #endif
+#ifndef Huella
+  #error Falta la huella de la firma del menú: usa instalador\construir.ps1
+#endif
 
 #define Raiz ".."
 
@@ -66,6 +69,12 @@ Source: "{#Raiz}\target\release\flashfind.exe"; DestDir: "{app}"; Flags: ignorev
 Source: "{#Raiz}\crates\ventana\iconos-lenguajes\LICENSE"; DestDir: "{app}"; DestName: "licencia-iconos.txt"; Flags: ignoreversion
 ; La de las gramáticas de colores del código (pysyntect, MIT).
 Source: "{#Raiz}\crates\ventana\sintaxis\LICENSE-pysyntect"; DestDir: "{app}"; DestName: "licencia-gramaticas.txt"; Flags: ignoreversion
+; El clic derecho en el menú corto de Windows 11: la biblioteca, su paquete
+; firmado, el certificado público de esa firma y quien lo registra.
+Source: "{#Raiz}\target\release\flashfind_menu.dll"; DestDir: "{app}"; Flags: ignoreversion uninsrestartdelete
+Source: "{#Raiz}\target\menu-windows11\FlashFind-menu.msix"; DestDir: "{app}\menu"; Flags: ignoreversion
+Source: "{#Raiz}\target\menu-windows11\flashfind-menu.cer"; DestDir: "{app}\menu"; Flags: ignoreversion
+Source: "{#Raiz}\instalador\menu-windows11\menu.ps1"; DestDir: "{app}\menu"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\FlashFind"; Filename: "{app}\flashfind-ventana.exe"; Comment: "Buscar archivos y carpetas al instante"
@@ -74,33 +83,39 @@ Name: "{autodesktop}\FlashFind"; Filename: "{app}\flashfind-ventana.exe"; Commen
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "FlashFind"; ValueData: """{app}\flashfind-ventana.exe"" --escondido"; Tasks: inicio
 
-; Clic derecho del Explorador. En Windows 11 aparece en «Mostrar más opciones».
+; Clic derecho del Explorador por el registro. En Windows 11 lo da el paquete
+; del menú (sale en el menú corto y en el clásico); aquí solo quedan las
+; unidades, que el paquete no admite, para no repetir la opción.
 ; Sobre una carpeta, sobre una unidad y en el fondo de una carpeta abierta:
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%1"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%1"""; Tasks: menu; Check: not EsWindows11
 Root: HKCU; Subkey: "Software\Classes\Drive\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu
 Root: HKCU; Subkey: "Software\Classes\Drive\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
 Root: HKCU; Subkey: "Software\Classes\Drive\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%1"""; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%V"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar aquí con FlashFind"; Flags: uninsdeletekey; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\FlashFind\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --buscar-en ""%V"""; Tasks: menu; Check: not EsWindows11
 ; Sobre un archivo: un submenú con las búsquedas.
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar con FlashFind"; Flags: uninsdeletekey; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\1"; ValueType: string; ValueName: "MUIVerb"; ValueData: "En su carpeta"; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\1\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --su-carpeta ""%1"""; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\2"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Con el mismo nombre"; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\2\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --mismo-nombre ""%1"""; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\3"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Del mismo tipo"; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\3\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --mismo-tipo ""%1"""; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\4"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Duplicados (mismo nombre y tamaño)"; Tasks: menu
-Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\4\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --duplicados ""%1"""; Tasks: menu
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Buscar con FlashFind"; Flags: uninsdeletekey; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\flashfind-ventana.exe"",0"; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\1"; ValueType: string; ValueName: "MUIVerb"; ValueData: "En su carpeta"; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\1\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --su-carpeta ""%1"""; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\2"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Con el mismo nombre"; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\2\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --mismo-nombre ""%1"""; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\3"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Del mismo tipo"; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\3\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --mismo-tipo ""%1"""; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\4"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Duplicados (mismo nombre y tamaño)"; Tasks: menu; Check: not EsWindows11
+Root: HKCU; Subkey: "Software\Classes\*\shell\FlashFind\shell\4\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flashfind-ventana.exe"" --duplicados ""%1"""; Tasks: menu; Check: not EsWindows11
 
 [Run]
 ; Instala el servicio o, si ya estaba, lo actualiza conservando su índice.
 Filename: "{app}\flashfind-servicio.exe"; Parameters: "instalar"; StatusMsg: "Preparando el servicio de búsqueda…"; Flags: runhidden waituntilterminated
+; Windows 11: el clic derecho también en el menú corto. Se confía en la
+; firma propia del paquete y se registra para el usuario (no como admin).
+Filename: "{sys}\certutil.exe"; Parameters: "-f -addstore TrustedPeople ""{app}\menu\flashfind-menu.cer"""; StatusMsg: "Agregando FlashFind al clic derecho…"; Flags: runhidden waituntilterminated; Tasks: menu; Check: EsWindows11
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\menu\menu.ps1"" registrar"; StatusMsg: "Agregando FlashFind al clic derecho…"; Flags: runhidden waituntilterminated runasoriginaluser; Tasks: menu; Check: EsWindows11
 ; Como el usuario, no como administrador.
 Filename: "{app}\flashfind-ventana.exe"; Description: "Abrir FlashFind ahora"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
@@ -109,6 +124,9 @@ Filename: "{app}\flashfind-ventana.exe"; Description: "Abrir FlashFind ahora"; F
 ; quita el servicio y su índice. Los archivos los borra el desinstalador.
 Filename: "{app}\flashfind-ventana.exe"; Parameters: "--salir"; RunOnceId: "CerrarBarra"; Flags: runhidden waituntilterminated
 Filename: "{app}\flashfind-servicio.exe"; Parameters: "desinstalar --solo-servicio"; RunOnceId: "QuitarServicio"; Flags: runhidden waituntilterminated
+; El clic derecho del menú corto de Windows 11 y la confianza en su firma.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\menu\menu.ps1"" quitar"; RunOnceId: "QuitarMenu"; Flags: runhidden waituntilterminated; Check: EsWindows11
+Filename: "{sys}\certutil.exe"; Parameters: "-delstore TrustedPeople {#Huella}"; RunOnceId: "QuitarFirma"; Flags: runhidden waituntilterminated; Check: EsWindows11
 
 [UninstallDelete]
 ; Dónde quedó la barra y el atajo elegido.
@@ -119,6 +137,29 @@ Type: files; Name: "{localappdata}\FlashFind\encargo.txt"
 [Code]
 const
   ARRANQUE = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+{ El menú corto del clic derecho existe desde Windows 11 (compilación 22000). }
+function EsWindows11: Boolean;
+var
+  Version: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Version);
+  Result := Version.Build >= 22000;
+end;
+
+{ Quita el paquete del menú de una instalación anterior, para poder
+  reemplazar su biblioteca (si se pidió, se vuelve a registrar al final). }
+procedure QuitarMenuAnterior;
+var
+  Codigo: Integer;
+  Script: String;
+begin
+  Script := ExpandConstant('{app}\menu\menu.ps1');
+  if EsWindows11 and FileExists(Script) then
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -File "' + Script + '" quitar',
+      '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+end;
 
 { Antes de copiar: se cierra la barra pidiéndoselo (nunca a la fuerza) y se
   detiene el servicio, para poder reemplazar sus programas. }
@@ -131,7 +172,20 @@ begin
   if FileExists(Barra) then
     Exec(Barra, '--salir', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
   Exec(ExpandConstant('{sys}\net.exe'), 'stop FlashFind', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+  QuitarMenuAnterior;
   Result := '';
+end;
+
+{ En Windows 11 se borran las entradas del registro que dejó una versión
+  anterior para archivos y carpetas: ahora las da el paquete y saldrían dos. }
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and EsWindows11 then
+  begin
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Directory\shell\FlashFind');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Directory\Background\shell\FlashFind');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\*\shell\FlashFind');
+  end;
 end;
 
 { Al desinstalar, también se quita el arranque con Windows aunque se haya

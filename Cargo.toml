@@ -12,6 +12,7 @@ members = [
     "crates/cli",
     "crates/recursos",
     "crates/ventana",
+    "crates/menu",
 ]
 # Herramientas que se corren a mano; no son parte del programa.
 exclude = ["herramientas"]
