@@ -7,7 +7,7 @@ use flashfind_protocolo::cliente::{Avisos, Consultas};
 use flashfind_protocolo::{Aviso, Bienvenida, Pregunta, Respuesta};
 
 use crate::consola::Buscador;
-use crate::formato;
+use crate::{estilo, formato};
 
 pub struct Remoto {
     consultas: Consultas,
@@ -30,11 +30,11 @@ pub fn avisar_en_segundo_plano() {
     let hilo = std::thread::Builder::new().name("avisos".into());
     let lanzado = hilo.spawn(|| {
         if let Err(e) = escuchar_avisos() {
-            eprintln!("\n· Ya no llegan avisos del servicio: {e}");
+            estilo::aviso(format!("Ya no llegan avisos del servicio: {e}"));
         }
     });
     if let Err(e) = lanzado {
-        eprintln!("Los avisos de cambios no se mostrarán: {e}");
+        estilo::aviso(format!("Los avisos de cambios no se mostrarán: {e}"));
     }
 }
 
@@ -47,7 +47,9 @@ fn escuchar_avisos() -> io::Result<()> {
 
 fn mostrar_aviso(aviso: &Aviso) {
     match aviso {
-        Aviso::IndiceAlDia { entradas } => eprintln!("\n· índice al día: {} entradas", formato::miles(*entradas)),
-        Aviso::Problema(texto) => eprintln!("\n· {texto}"),
+        Aviso::IndiceAlDia { entradas } => {
+            estilo::info(format!("Índice al día: {} entradas", formato::miles(*entradas)))
+        }
+        Aviso::Problema(texto) => estilo::aviso(texto),
     }
 }

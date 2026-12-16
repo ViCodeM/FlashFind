@@ -10,6 +10,7 @@ pub mod inicio;
 pub mod miniatura;
 pub mod recorte;
 pub mod red;
+pub mod reproductor;
 pub mod unica;
 pub mod unidades;
 pub mod ventana;

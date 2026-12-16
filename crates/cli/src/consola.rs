@@ -2,6 +2,7 @@
 //! importa si contesta el servicio o esta misma CLI.
 
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -9,29 +10,60 @@ use chrono::Local;
 use flashfind_dominio::OpcionesBusqueda;
 use flashfind_protocolo::{Direccion, Fila, Orden, Pregunta, Respuesta};
 
-use crate::formato;
+use crate::estilo::{self, pintar};
+use crate::{abrir, formato, tabla};
 
-const FILAS: u32 = 20;
-const AYUDA: &str = "Escribe y pulsa Enter para buscar. Comandos: :orden relevancia|nombre|ruta|tamano|fecha, \
-:asc, :desc, :mayus, :palabra, :salir";
+/// Lo más que se pide de una vez (`--limite`, `:limite`).
+pub const LIMITE_MAXIMO: u32 = 500;
+
+/// Los comandos del modo interactivo: cómo se escriben y qué hacen.
+const COMANDOS: [(&str, &str); 12] = [
+    (":mas", "los siguientes resultados (o Enter sin escribir nada)"),
+    (":abrir N", "abre el resultado N con su programa"),
+    (":carpeta N", "abre la carpeta del resultado N"),
+    (":ruta N", "muestra la ruta completa del resultado N"),
+    (":orden X", "relevancia, nombre, ruta, tamano o fecha"),
+    (":asc  :desc", "de menor a mayor o al revés"),
+    (":limite N", "cuántos resultados por página (1 a 500)"),
+    (":mayus", "distinguir mayúsculas (sí / no)"),
+    (":palabra", "solo palabras completas (sí / no)"),
+    (":limpiar", "limpia la pantalla"),
+    (":ayuda", "esta lista"),
+    (":salir", "sale (también Ctrl+C)"),
+];
 
 /// Quien contesta las búsquedas.
 pub trait Buscador {
     fn preguntar(&mut self, pregunta: &Pregunta) -> Result<Respuesta, String>;
 }
 
-struct Sesion {
-    opciones: OpcionesBusqueda,
-    orden: Orden,
-    direccion: Direccion,
+/// Cómo se busca y se muestra; se arma con los argumentos.
+#[derive(Debug, Clone)]
+pub struct Sesion {
+    pub opciones: OpcionesBusqueda,
+    pub orden: Orden,
+    pub direccion: Direccion,
+    pub limite: u32,
+    /// Solo las rutas, una por renglón, sin colores ni resumen (para otros programas).
+    pub solo_rutas: bool,
+    /// Lo último que se buscó y desde dónde va la siguiente página.
+    ultima: Option<(String, u32)>,
+    /// Las filas que se ven, para `:abrir N`.
+    vistas: Vec<Fila>,
 }
 
 impl Sesion {
-    fn nueva(opciones: OpcionesBusqueda) -> Self {
-        Self { opciones, orden: Orden::Relevancia, direccion: Direccion::Ascendente }
+    pub fn nueva(
+        opciones: OpcionesBusqueda,
+        orden: Orden,
+        direccion: Direccion,
+        limite: u32,
+        solo_rutas: bool,
+    ) -> Self {
+        Self { opciones, orden, direccion, limite, solo_rutas, ultima: None, vistas: Vec::new() }
     }
 
-    fn pregunta(&self, texto: &str) -> Pregunta {
+    fn pregunta(&self, texto: &str, desde: u32) -> Pregunta {
         let ahora = Local::now();
         Pregunta {
             texto: texto.to_string(),
@@ -39,32 +71,38 @@ impl Sesion {
             palabra_completa: self.opciones.palabra_completa,
             orden: self.orden,
             direccion: self.direccion,
-            desde: 0,
-            cuantos: FILAS,
+            desde,
+            cuantos: self.limite,
             ahora: ahora.timestamp(),
             desfase_seg: ahora.offset().local_minus_utc(),
         }
     }
+
+    /// La fila `N` (desde 1) de las que se ven.
+    fn vista(&self, numero: &str) -> Result<&Fila, String> {
+        let n: usize =
+            numero.trim().parse().map_err(|_| "Escribe el número del resultado, por ejemplo :abrir 3".to_string())?;
+        n.checked_sub(1).and_then(|i| self.vistas.get(i)).ok_or_else(|| format!("No hay resultado {n} en pantalla."))
+    }
 }
 
-pub fn buscar_una_vez(buscador: &mut dyn Buscador, texto: &str, opciones: OpcionesBusqueda) -> ExitCode {
-    match mostrar(buscador, texto, &Sesion::nueva(opciones)) {
+pub fn buscar_una_vez(buscador: &mut dyn Buscador, texto: &str, mut sesion: Sesion) -> ExitCode {
+    match mostrar(buscador, texto, 0, &mut sesion) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("{e}");
+            estilo::error(e);
             ExitCode::FAILURE
         }
     }
 }
 
 /// Cada búsqueda usa el índice vigente: lo creado o borrado ya aparece.
-pub fn modo_interactivo(buscador: &mut dyn Buscador, opciones: OpcionesBusqueda) -> ExitCode {
-    let mut sesion = Sesion::nueva(opciones);
-    println!("{AYUDA}");
+pub fn modo_interactivo(buscador: &mut dyn Buscador, mut sesion: Sesion, entradas: u64) -> ExitCode {
+    bienvenida(entradas);
     let entrada = io::stdin();
     loop {
-        print!("> ");
+        anstream::print!("{} ", pintar("flashfind ›", estilo::MARCA));
         // Si la terminal no acepta el vaciado, el aviso sale con la siguiente línea.
         let _ = io::stdout().flush();
         let mut linea = String::new();
@@ -72,51 +110,129 @@ pub fn modo_interactivo(buscador: &mut dyn Buscador, opciones: OpcionesBusqueda)
             Ok(0) => return ExitCode::SUCCESS,
             Ok(_) => {}
             Err(e) => {
-                eprintln!("No se pudo leer la entrada: {e}");
+                estilo::error(format!("No se pudo leer la entrada: {e}"));
                 return ExitCode::FAILURE;
             }
         }
-        if let Some(salida) = procesar(buscador, &mut sesion, linea.trim_end_matches(['\r', '\n'])) {
+        if let Some(salida) = procesar(buscador, &mut sesion, linea.trim()) {
             return salida;
         }
     }
 }
 
+fn bienvenida(entradas: u64) {
+    anstream::println!();
+    anstream::println!(
+        "  {}  {}",
+        pintar("FlashFind", estilo::MARCA),
+        pintar(format!("v{} · {} entradas", env!("CARGO_PKG_VERSION"), formato::miles(entradas)), estilo::TENUE)
+    );
+    anstream::println!(
+        "  {}",
+        pintar(
+            "Escribe y pulsa Enter. Filtros: ext:pdf  tamaño:>10mb  fecha:hoy  dentro:\"C:\\Dev\". :ayuda para los comandos.",
+            estilo::TENUE
+        )
+    );
+    anstream::println!();
+}
+
+fn ayuda() {
+    anstream::println!("{}", pintar("Comandos", estilo::MARCA));
+    for (comando, que) in COMANDOS {
+        anstream::println!("  {}{}  {}", pintar(comando, estilo::COMANDO), " ".repeat(12 - comando.len()), que);
+    }
+}
+
 /// Un comando o una búsqueda. Devuelve cómo salir, si hay que salir.
 fn procesar(buscador: &mut dyn Buscador, sesion: &mut Sesion, linea: &str) -> Option<ExitCode> {
-    match linea.strip_prefix(':') {
-        Some("salir") => Some(ExitCode::SUCCESS),
+    let resultado = match linea.strip_prefix(':') {
+        Some("salir" | "q") => return Some(ExitCode::SUCCESS),
+        Some("mas" | "más") => siguiente(buscador, sesion),
+        None if linea.is_empty() => siguiente(buscador, sesion),
         Some(comando) => {
-            println!("{}", aplicar_comando(sesion, comando));
-            None
+            match aplicar_comando(sesion, comando) {
+                Ok(Some(texto)) => estilo::bien(texto),
+                Ok(None) => {}
+                Err(texto) => estilo::aviso(texto),
+            }
+            Ok(true)
         }
-        None => {
-            let error = mostrar(buscador, linea, sesion).err()?;
-            eprintln!("{error}");
+        None => mostrar(buscador, linea, 0, sesion),
+    };
+    match resultado {
+        Ok(_) => None,
+        Err(error) => {
+            estilo::error(error);
             Some(ExitCode::FAILURE)
         }
     }
 }
 
-fn aplicar_comando(sesion: &mut Sesion, comando: &str) -> String {
-    let (nombre, valor) = comando.split_once(' ').unwrap_or((comando, ""));
-    match (nombre, valor.trim()) {
-        ("orden", valor) => match orden_de(valor) {
-            Some(orden) => {
-                sesion.orden = orden;
-                format!("Orden: {valor}")
-            }
-            None => "Órdenes: relevancia, nombre, ruta, tamano, fecha".into(),
-        },
-        ("asc", _) => cambiar(&mut sesion.direccion, Direccion::Ascendente, "Ascendente"),
-        ("desc", _) => cambiar(&mut sesion.direccion, Direccion::Descendente, "Descendente"),
-        ("mayus", _) => alternar(&mut sesion.opciones.distinguir_mayusculas, "Distinguir mayúsculas"),
-        ("palabra", _) => alternar(&mut sesion.opciones.palabra_completa, "Palabra completa"),
-        _ => AYUDA.into(),
+/// La página que sigue de la última búsqueda.
+fn siguiente(buscador: &mut dyn Buscador, sesion: &mut Sesion) -> Result<bool, String> {
+    match sesion.ultima.clone() {
+        Some((texto, desde)) => mostrar(buscador, &texto, desde, sesion),
+        None => Ok(true),
     }
 }
 
-fn orden_de(texto: &str) -> Option<Orden> {
+/// `Ok(Some)` para confirmar, `Ok(None)` si ya se mostró algo, `Err` para avisar.
+fn aplicar_comando(sesion: &mut Sesion, comando: &str) -> Result<Option<String>, String> {
+    let (nombre, valor) = comando.split_once(' ').unwrap_or((comando, ""));
+    let valor = valor.trim();
+    let hecho = |texto: String| Ok(Some(texto));
+    match nombre {
+        "orden" => match orden_de(valor) {
+            Some(orden) => {
+                sesion.orden = orden;
+                hecho(format!("Orden: {valor}"))
+            }
+            None => Err("Órdenes: relevancia, nombre, ruta, tamano, fecha".into()),
+        },
+        "asc" => {
+            sesion.direccion = Direccion::Ascendente;
+            hecho("De menor a mayor".into())
+        }
+        "desc" => {
+            sesion.direccion = Direccion::Descendente;
+            hecho("De mayor a menor".into())
+        }
+        "mayus" => hecho(alternar(&mut sesion.opciones.distinguir_mayusculas, "Distinguir mayúsculas")),
+        "palabra" => hecho(alternar(&mut sesion.opciones.palabra_completa, "Palabra completa")),
+        "limite" | "límite" => match limite_de(valor) {
+            Some(n) => {
+                sesion.limite = n;
+                hecho(format!("{n} resultados por página"))
+            }
+            None => Err(format!("El límite va de 1 a {LIMITE_MAXIMO}.")),
+        },
+        "abrir" => {
+            let ruta = ruta_de(sesion.vista(valor)?);
+            abrir::abrir(&ruta).map_err(|e| format!("No se pudo abrir: {e}"))?;
+            hecho(format!("Abriendo {}", ruta.display()))
+        }
+        "carpeta" => {
+            let ruta = ruta_de(sesion.vista(valor)?);
+            abrir::mostrar_en_carpeta(&ruta).map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+            hecho(format!("Abriendo la carpeta de {}", ruta.display()))
+        }
+        "ruta" => {
+            anstream::println!("{}", ruta_de(sesion.vista(valor)?).display());
+            Ok(None)
+        }
+        "limpiar" | "cls" => {
+            anstream::print!("\u{1b}[2J\u{1b}[H");
+            Ok(None)
+        }
+        _ => {
+            ayuda();
+            Ok(None)
+        }
+    }
+}
+
+pub fn orden_de(texto: &str) -> Option<Orden> {
     Some(match texto {
         "relevancia" => Orden::Relevancia,
         "nombre" => Orden::Nombre,
@@ -127,9 +243,8 @@ fn orden_de(texto: &str) -> Option<Orden> {
     })
 }
 
-fn cambiar(direccion: &mut Direccion, nueva: Direccion, texto: &str) -> String {
-    *direccion = nueva;
-    texto.into()
+pub fn limite_de(texto: &str) -> Option<u32> {
+    texto.trim().parse().ok().filter(|n| (1..=LIMITE_MAXIMO).contains(n))
 }
 
 fn alternar(valor: &mut bool, texto: &str) -> String {
@@ -137,25 +252,107 @@ fn alternar(valor: &mut bool, texto: &str) -> String {
     format!("{texto}: {}", if *valor { "sí" } else { "no" })
 }
 
-/// Busca e imprime. `Ok(false)` si la consulta tenía un error; `Err` si ya
-/// no hay quien conteste.
-fn mostrar(buscador: &mut dyn Buscador, texto: &str, sesion: &Sesion) -> Result<bool, String> {
+fn ruta_de(fila: &Fila) -> PathBuf {
+    std::path::Path::new(&fila.carpeta).join(&fila.nombre)
+}
+
+/// Busca e imprime desde la fila `desde`. `Ok(false)` si la consulta tenía
+/// un error; `Err` si ya no hay quien conteste.
+fn mostrar(buscador: &mut dyn Buscador, texto: &str, desde: u32, sesion: &mut Sesion) -> Result<bool, String> {
     let inicio = Instant::now();
-    let pagina = match buscador.preguntar(&sesion.pregunta(texto))? {
+    let pagina = match buscador.preguntar(&sesion.pregunta(texto, desde))? {
         Respuesta::Pagina(pagina) => pagina,
         Respuesta::ConsultaInvalida(motivo) => {
-            println!("Consulta no válida: {motivo}");
+            estilo::aviso(format!("Consulta no válida: {motivo}"));
             return Ok(false);
         }
     };
     let tiempo = inicio.elapsed();
-    pagina.filas.iter().for_each(imprimir);
-    println!("{} resultados en {}", formato::miles(pagina.total), formato::duracion(tiempo));
+    if sesion.solo_rutas {
+        pagina.filas.iter().for_each(|f| println!("{}", ruta_de(f).display()));
+        return Ok(true);
+    }
+    let palabras = tabla::palabras(texto);
+    let ancho = tabla::ancho_de_la_terminal();
+    for (i, fila) in pagina.filas.iter().enumerate() {
+        anstream::println!("{}", tabla::fila(desde as usize + i + 1, fila, &palabras, ancho));
+    }
+    let vistas = desde as u64 + pagina.filas.len() as u64;
+    let resumen =
+        format!("{} resultados en {}", pintar(formato::miles(pagina.total), estilo::BIEN), formato::duracion(tiempo));
+    let quedan = pagina.total.saturating_sub(vistas);
+    if quedan > 0 {
+        anstream::println!(
+            "{resumen}  {}",
+            pintar(format!("· viendo hasta el {} · Enter o :mas para seguir", formato::miles(vistas)), estilo::TENUE)
+        );
+        sesion.ultima = Some((texto.to_string(), vistas as u32));
+    } else {
+        anstream::println!("{resumen}");
+        sesion.ultima = None;
+    }
+    if desde == 0 {
+        sesion.vistas.clear();
+    }
+    sesion.vistas.extend(pagina.filas);
     Ok(true)
 }
 
-fn imprimir(fila: &Fila) {
-    let tamano =
-        if fila.es_carpeta { format!("[{}]", formato::tamano(fila.tamano)) } else { formato::tamano(fila.tamano) };
-    println!("{:<40}  {:<60}  {:>12}  {}", fila.nombre, fila.carpeta, tamano, formato::fecha(fila.modificado));
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use flashfind_protocolo::Pagina;
+
+    struct Falso(u64);
+
+    impl Buscador for Falso {
+        fn preguntar(&mut self, p: &Pregunta) -> Result<Respuesta, String> {
+            let filas = (p.desde..(p.desde + p.cuantos).min(self.0 as u32))
+                .map(|i| Fila {
+                    nombre: format!("a{i}.txt"),
+                    carpeta: r"C:\x".into(),
+                    es_carpeta: false,
+                    tamano: 1,
+                    modificado: 0,
+                })
+                .collect();
+            Ok(Respuesta::Pagina(Pagina { total: self.0, entradas: self.0, filas, microsegundos: 1 }))
+        }
+    }
+
+    fn sesion() -> Sesion {
+        Sesion::nueva(OpcionesBusqueda::default(), Orden::Relevancia, Direccion::Ascendente, 2, false)
+    }
+
+    #[test]
+    fn enter_trae_la_siguiente_pagina() {
+        let (mut b, mut s) = (Falso(5), sesion());
+        assert!(procesar(&mut b, &mut s, "a").is_none());
+        assert_eq!(s.ultima.as_ref().map(|u| u.1), Some(2));
+        assert!(procesar(&mut b, &mut s, "").is_none());
+        assert!(procesar(&mut b, &mut s, ":mas").is_none());
+        assert_eq!(s.vistas.len(), 5);
+        assert_eq!(s.ultima, None);
+        assert_eq!(s.vista("5").unwrap().nombre, "a4.txt");
+        assert!(s.vista("6").is_err() && s.vista("x").is_err());
+    }
+
+    #[test]
+    fn los_comandos_cambian_la_sesion() {
+        let mut s = sesion();
+        assert!(aplicar_comando(&mut s, "orden tamaño").is_ok());
+        assert_eq!(s.orden, Orden::Tamano);
+        assert!(aplicar_comando(&mut s, "orden nada").is_err());
+        assert!(aplicar_comando(&mut s, "limite 50").is_ok());
+        assert_eq!(s.limite, 50);
+        assert!(aplicar_comando(&mut s, "limite 9999").is_err());
+        assert!(aplicar_comando(&mut s, "desc").is_ok());
+        assert_eq!(s.direccion, Direccion::Descendente);
+        assert!(aplicar_comando(&mut s, "abrir 1").is_err());
+    }
+
+    #[test]
+    fn salir_sale() {
+        assert!(procesar(&mut Falso(0), &mut sesion(), ":salir").is_some());
+    }
 }

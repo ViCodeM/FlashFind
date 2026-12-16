@@ -290,6 +290,33 @@ pub(super) fn fila(titulo: &'static str, ayuda: impl Into<SharedString>, control
         .child(div().flex_none().child(control))
 }
 
+/// Como `fila`, pero el control va debajo del texto: para los que son
+/// anchos (varias opciones y una caja) y no dejarían espacio a la ayuda.
+pub(super) fn fila_abajo(
+    titulo: &'static str,
+    ayuda: impl Into<SharedString>,
+    control: impl IntoElement,
+    tema: Tema,
+) -> Div {
+    div()
+        .px(px(16.))
+        .py(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(tema.separador)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().font_weight(FontWeight::MEDIUM).child(titulo))
+                .child(div().text_size(px(12.)).text_color(tema.tenue).child(ayuda.into())),
+        )
+        .child(control)
+}
+
 /// Prendido: azul con el círculo a la derecha.
 pub(super) fn interruptor(id: &'static str, prendido: bool, tema: Tema) -> Stateful<Div> {
     div()

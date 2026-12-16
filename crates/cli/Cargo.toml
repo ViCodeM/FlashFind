@@ -16,6 +16,9 @@ flashfind-indexador.workspace = true
 flashfind-plataforma.workspace = true
 flashfind-protocolo.workspace = true
 clap = { version = "4", features = ["derive"] }
+anstream = "1"
+anstyle = "1"
+terminal_size = "0.4"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [build-dependencies]

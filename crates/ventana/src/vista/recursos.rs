@@ -23,7 +23,10 @@ gpui_kit::assets::icon_assets!(
         ChevronRight,
         ExternalLink,
         FolderOpen,
-        Copy
+        Copy,
+        Volume2,
+        VolumeX,
+        Repeat
     ]
 );
 
@@ -74,6 +77,11 @@ mod pruebas {
             IconName::ExternalLink,
             IconName::FolderOpen,
             IconName::Copy,
+            IconName::Play,
+            IconName::Pause,
+            IconName::Volume2,
+            IconName::VolumeX,
+            IconName::Repeat,
         ] {
             let ruta = icono.path();
             assert!(Recursos.load(&ruta).unwrap().is_some(), "falta {ruta}");

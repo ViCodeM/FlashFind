@@ -7,12 +7,15 @@
 pub mod ajustes;
 mod colores;
 mod contenido;
+pub mod video;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
 
 use flashfind_protocolo::Fila;
 use gpui_kit::{RenderImage, SharedString};
@@ -35,6 +38,8 @@ pub enum Mostrado {
     Markdown(SharedString),
     /// El visor de Windows: se abre al saber dónde va (al dibujar).
     Visor,
+    /// El reproductor de video, también se abre al dibujar.
+    Video,
 }
 
 /// El visor abierto y dónde está. Lo comparten el estado y el dibujo, que es
@@ -74,10 +79,23 @@ struct Encargo {
 pub struct VistaPrevia {
     pedidos: Sender<Encargo>,
     numero: u64,
+    /// El último pedido, para que el hilo deje a medias lo que ya no se ve.
+    ultimo: Arc<AtomicU64>,
     /// El archivo que se muestra (o se está pidiendo), con qué ajustes y en qué tema.
     actual: Option<(PathBuf, AjustesPrevia, bool)>,
     pub mostrado: Mostrado,
     pub hueco: Rc<RefCell<HuecoDelVisor>>,
+    pub video: Rc<RefCell<video::HuecoDelVideo>>,
+    /// Ya hay un repintado pedido para mover la barra de tiempo.
+    pub reloj_pedido: bool,
+    /// Imágenes que ya no se ven: la ventana las quita de la memoria de la
+    /// tarjeta de video al dibujar (`soltar_imagenes`).
+    por_soltar: Vec<Arc<RenderImage>>,
+    /// Hasta cuándo se repinta aunque el video no suene: al abrirlo o
+    /// tocarlo, el reproductor tarda un poco en cambiar de estado.
+    vigilar_hasta: Option<Instant>,
+    /// Dónde quedó la barra de tiempo (x y ancho), para saber dónde se tocó.
+    pub barra: Rc<Cell<(f32, f32)>>,
     /// El ancho mientras se arrastra el borde; se guarda al soltar.
     pub ancho: f32,
     pub arrastrando: bool,
@@ -88,13 +106,19 @@ impl VistaPrevia {
     /// Si no se pudo crear el hilo, el panel solo muestra los detalles.
     pub fn lanzar(ancho: u32, listo: impl Fn(u64, Contenido) + Send + 'static) -> Self {
         let (pedidos, recibidos) = mpsc::channel::<Encargo>();
+        let ultimo = Arc::new(AtomicU64::new(0));
+        let ultimo_del_hilo = ultimo.clone();
         let _ = std::thread::Builder::new().name("vista-previa".into()).spawn(move || {
             crate::sistema::miniatura::preparar_hilo();
             let herramientas = contenido::Herramientas::default();
             while let Ok(primero) = recibidos.recv() {
                 // Bajando rápido por la lista solo importa el último.
                 let e = recibidos.try_iter().last().unwrap_or(primero);
+                let adelanto = |c| listo(e.numero, c);
+                let cancelado = || ultimo_del_hilo.load(Ordering::Relaxed) != e.numero;
                 let pedido = contenido::Pedido {
+                    adelanto: &adelanto,
+                    cancelado: &cancelado,
                     ruta: &e.ruta,
                     es_carpeta: e.es_carpeta,
                     tamano: e.tamano,
@@ -107,9 +131,15 @@ impl VistaPrevia {
         Self {
             pedidos,
             numero: 0,
+            ultimo,
             actual: None,
             mostrado: Mostrado::Nada("Elige un archivo para verlo aquí"),
             hueco: Rc::default(),
+            video: Rc::default(),
+            reloj_pedido: false,
+            vigilar_hasta: None,
+            por_soltar: Vec::new(),
+            barra: Rc::default(),
             ancho: ancho as f32,
             arrastrando: false,
         }
@@ -120,17 +150,25 @@ impl VistaPrevia {
     pub fn seguir(&mut self, fila: Option<&Fila>, ajustes: &AjustesPrevia, oscuro: bool) -> bool {
         let Some(fila) = fila else {
             let habia = self.actual.take().is_some();
+            if habia {
+                self.nuevo_pedido();
+            }
             self.hueco.borrow_mut().quitar();
-            self.mostrado = Mostrado::Nada("Elige un archivo para verlo aquí");
+            self.video.borrow_mut().quitar();
+            self.cambiar(Mostrado::Nada("Elige un archivo para verlo aquí"));
             return habia;
         };
         let ruta = ruta_de(fila);
-        if self.actual.as_ref().is_some_and(|(r, a, o)| *r == ruta && a == ajustes && *o == oscuro) {
+        if self.actual.as_ref().is_some_and(|(r, a, o)| *r == ruta && a.mismo_contenido(ajustes) && *o == oscuro) {
             return false;
         }
         self.hueco.borrow_mut().quitar();
-        self.numero += 1;
-        self.mostrado = Mostrado::Cargando;
+        let mut video = self.video.borrow_mut();
+        video.quitar();
+        video.arrancar = ajustes.video_solo;
+        drop(video);
+        self.nuevo_pedido();
+        self.cambiar(Mostrado::Cargando);
         let encargo = Encargo {
             numero: self.numero,
             ruta: ruta.clone(),
@@ -140,7 +178,7 @@ impl VistaPrevia {
             oscuro,
         };
         if self.pedidos.send(encargo).is_err() {
-            self.mostrado = Mostrado::Nada("Vista previa no disponible");
+            self.cambiar(Mostrado::Nada("Vista previa no disponible"));
         }
         self.actual = Some((ruta, ajustes.clone(), oscuro));
         true
@@ -151,16 +189,50 @@ impl VistaPrevia {
         if numero != self.numero {
             return false;
         }
-        self.mostrado = match contenido {
+        let mostrado = match contenido {
             Contenido::Texto(t, _) if self.con_formato() => Mostrado::Markdown(t.into()),
             Contenido::Texto(t, tramos) => Mostrado::Texto(t.into(), tramos.into()),
+            Contenido::Animacion(cuadros) => Mostrado::Imagen(Arc::new(RenderImage::new(cuadros))),
             Contenido::Imagen(p) => {
                 crate::sistema::iconos::a_imagen(p).map_or(Mostrado::Nada("Sin vista previa"), Mostrado::Imagen)
             }
             Contenido::Visor => Mostrado::Visor,
+            Contenido::Video => {
+                self.vigilar_video();
+                Mostrado::Video
+            }
             Contenido::Nada(motivo) => Mostrado::Nada(motivo),
         };
+        self.cambiar(mostrado);
         true
+    }
+
+    /// Lo que estaba pidiendo el hilo ya no vale: lo deja a medias.
+    fn nuevo_pedido(&mut self) {
+        self.numero += 1;
+        self.ultimo.store(self.numero, Ordering::Relaxed);
+    }
+
+    /// Cambia lo que se ve; la imagen que se deja de ver queda para soltarla.
+    fn cambiar(&mut self, nuevo: Mostrado) {
+        if let Mostrado::Imagen(vieja) = std::mem::replace(&mut self.mostrado, nuevo) {
+            self.por_soltar.push(vieja);
+        }
+    }
+
+    /// Las imágenes que ya no se ven, para que la ventana las quite de la
+    /// tarjeta de video (sin esto se quedan ahí hasta cerrarla).
+    pub fn imagenes_por_soltar(&mut self) -> Vec<Arc<RenderImage>> {
+        std::mem::take(&mut self.por_soltar)
+    }
+
+    /// Repintar un par de segundos para ver el cambio del reproductor.
+    pub fn vigilar_video(&mut self) {
+        self.vigilar_hasta = Some(Instant::now() + Duration::from_secs(2));
+    }
+
+    pub fn vigilando_video(&self) -> bool {
+        self.vigilar_hasta.is_some_and(|h| Instant::now() < h)
     }
 
     /// Si lo que se muestra es Markdown y se pidió con formato.
@@ -175,9 +247,11 @@ impl VistaPrevia {
 
     /// Al cerrar el panel: se suelta todo lo cargado (el visor y la imagen).
     pub fn soltar(&mut self) {
+        self.nuevo_pedido();
         self.hueco.borrow_mut().quitar();
+        self.video.borrow_mut().quitar();
         self.actual = None;
-        self.mostrado = Mostrado::Nada("");
+        self.cambiar(Mostrado::Nada(""));
     }
 }
 

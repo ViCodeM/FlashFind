@@ -12,11 +12,23 @@ use crate::sistema::iconos::Pixeles;
 
 /// Del texto solo se lee el principio: lo que cabe a la vista y un poco más.
 const BYTES_DE_TEXTO: usize = 48 * 1024;
+/// Lo más que ocupan en memoria los cuadros de un GIF animado; si uno pasa
+/// de ahí, se anima solo lo que cupo.
+const BYTES_DE_ANIMACION: usize = 160 * 1024 * 1024;
+/// Los cuadros de un GIF se reducen a este lado: el panel no es más grande.
+const LADO_ANIMACION: u32 = 560;
 /// Lo más que se pide de lado a una miniatura.
 pub const LADO_MINIATURA: i32 = 768;
 
 const IMAGENES: [&str; 13] =
     ["jpg", "jpeg", "png", "gif", "bmp", "webp", "ico", "tif", "tiff", "heic", "heif", "avif", "jfif"];
+/// Los que se intentan reproducir. Si Windows no sabe leer alguno (le falta
+/// el códec), se muestra su miniatura.
+const VIDEOS: &[&str] = &[
+    "mp4", "m4v", "mkv", "webm", "mov", "qt", "avi", "wmv", "asf", "mpg", "mpeg", "mpe", "m2v", "m1v", "mp2v", "ts",
+    "mts", "m2ts", "m2t", "tts", "3gp", "3gpp", "3g2", "3gp2", "ogv", "flv", "f4v", "vob", "divx", "xvid", "dv", "mxf",
+    "rm", "rmvb", "hevc", "h264", "h265", "264", "265", "avc", "y4m", "mjpg", "mjpeg", "amv", "nut",
+];
 const TEXTOS: &[&str] = &[
     "txt",
     "md",
@@ -114,6 +126,8 @@ const TEXTOS: &[&str] = &[
 pub enum Clase {
     Imagen,
     Texto,
+    /// Se reproduce en el panel.
+    Video,
     /// Lo que se le pide a Windows: su visor o su miniatura.
     Documento,
 }
@@ -125,6 +139,8 @@ impl Clase {
             Clase::Imagen
         } else if TEXTOS.contains(&extension.as_str()) {
             Clase::Texto
+        } else if VIDEOS.contains(&extension.as_str()) {
+            Clase::Video
         } else {
             Clase::Documento
         }
@@ -134,6 +150,8 @@ impl Clase {
         match self {
             Clase::Imagen => ajustes.imagenes,
             Clase::Texto => ajustes.texto,
+            // Con los videos apagados se ven como antes: su miniatura.
+            Clase::Video => ajustes.videos || ajustes.documentos,
             Clase::Documento => ajustes.documentos,
         }
     }
@@ -145,8 +163,12 @@ pub enum Contenido {
     Texto(String, Vec<Tramo>),
     /// La miniatura de Windows (o su icono grande, si no tiene).
     Imagen(Pixeles),
+    /// Un GIF con todos sus cuadros (ya en BGRA), para verlo animado.
+    Animacion(Vec<image::Frame>),
     /// Para PDF, Office…: se muestra con su visor de Windows en el panel.
     Visor,
+    /// Un video que Windows sabe reproducir: se reproduce en el panel.
+    Video,
     /// No se muestra (apagado, muy grande, carpeta o no se pudo): solo los detalles.
     Nada(&'static str),
 }
@@ -166,6 +188,10 @@ impl Herramientas {
 
 /// Lo que se pide de un archivo.
 pub struct Pedido<'a> {
+    /// Muestra algo antes de terminar (el primer cuadro de un GIF).
+    pub adelanto: &'a dyn Fn(Contenido),
+    /// Ya se pidió otro archivo: lo lento se deja a medias.
+    pub cancelado: &'a dyn Fn() -> bool,
     pub ruta: &'a Path,
     pub es_carpeta: bool,
     pub tamano: u64,
@@ -184,12 +210,17 @@ pub fn sacar(p: &Pedido, h: &Herramientas) -> Contenido {
     if !clase.permitida(ajustes) {
         return Contenido::Nada("Vista previa apagada para este tipo");
     }
+    // Un video no se lee entero: se va leyendo al reproducir, sea del tamaño que sea.
+    if clase == Clase::Video && ajustes.videos {
+        return if crate::sistema::reproductor::se_puede_abrir(ruta) { Contenido::Video } else { miniatura(ruta) };
+    }
     if tamano > ajustes.tope_bytes() {
         return Contenido::Nada("Archivo más grande que el tope de la vista previa");
     }
     match clase {
         Clase::Texto => texto(p, h),
-        Clase::Imagen => miniatura(ruta),
+        Clase::Imagen if extension(ruta) == "gif" => animacion(p).unwrap_or_else(|| miniatura(ruta)),
+        Clase::Imagen | Clase::Video => miniatura(ruta),
         Clase::Documento if crate::sistema::visor::tiene_visor(ruta) => Contenido::Visor,
         // Código de un lenguaje que no está en la lista, pero que sí se sabe colorear.
         Clase::Documento if ajustes.texto && h.coloreador().conoce(&extension(ruta)) => texto(p, h),
@@ -210,6 +241,49 @@ fn extension(ruta: &Path) -> String {
 fn miniatura(ruta: &Path) -> Contenido {
     crate::sistema::miniatura::pedir(ruta, LADO_MINIATURA)
         .map_or(Contenido::Nada("Sin vista previa"), Contenido::Imagen)
+}
+
+/// Todos los cuadros de un GIF, si tiene más de uno. El primero se manda
+/// enseguida para no esperar a que se lean los demás.
+fn animacion(p: &Pedido) -> Option<Contenido> {
+    use image::AnimationDecoder;
+    let archivo = std::io::BufReader::new(std::fs::File::open(p.ruta).ok()?);
+    let decodificador = image::codecs::gif::GifDecoder::new(archivo).ok()?;
+    let mut cuadros = Vec::new();
+    let mut bytes = 0;
+    for cuadro in decodificador.into_frames() {
+        if (p.cancelado)() {
+            return Some(Contenido::Nada(""));
+        }
+        let mut cuadro = achicar(cuadro.ok()?);
+        // La pantalla los quiere en BGRA.
+        cuadro.buffer_mut().as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
+        bytes += cuadro.buffer().len();
+        if bytes > BYTES_DE_ANIMACION {
+            break;
+        }
+        if cuadros.is_empty() {
+            let (ancho, alto) = cuadro.buffer().dimensions();
+            (p.adelanto)(Contenido::Imagen(Pixeles { ancho, alto, bgra: cuadro.buffer().as_raw().clone() }));
+        }
+        cuadros.push(cuadro);
+    }
+    (cuadros.len() > 1).then_some(Contenido::Animacion(cuadros))
+}
+
+/// Un cuadro más grande que el panel se reduce: ocupa mucho menos.
+fn achicar(cuadro: image::Frame) -> image::Frame {
+    let lado = LADO_ANIMACION;
+    let (ancho, alto) = cuadro.buffer().dimensions();
+    if ancho <= lado && alto <= lado {
+        return cuadro;
+    }
+    let escala = lado as f32 / ancho.max(alto) as f32;
+    let (nuevo_ancho, nuevo_alto) = (((ancho as f32 * escala) as u32).max(1), ((alto as f32 * escala) as u32).max(1));
+    let (izquierda, arriba, espera) = (cuadro.left(), cuadro.top(), cuadro.delay());
+    let buffer =
+        image::imageops::resize(cuadro.buffer(), nuevo_ancho, nuevo_alto, image::imageops::FilterType::Triangle);
+    image::Frame::from_parts(buffer, izquierda, arriba, espera)
 }
 
 /// El principio del archivo como texto. `None` si parece binario.
@@ -236,11 +310,13 @@ mod pruebas {
         assert_eq!(Clase::de(Path::new(r"C:\f\Playa.JPG")), Clase::Imagen);
         assert_eq!(Clase::de(Path::new("main.rs")), Clase::Texto);
         assert_eq!(Clase::de(Path::new("informe.pdf")), Clase::Documento);
+        assert_eq!(Clase::de(Path::new(r"D:\Peliculas\Viaje.MKV")), Clase::Video);
+        assert_eq!(Clase::de(Path::new("clip.webm")), Clase::Video);
         assert_eq!(Clase::de(Path::new("SIN_EXTENSION")), Clase::Documento);
     }
 
     fn pedir(ruta: &Path, es_carpeta: bool, tamano: u64, ajustes: &AjustesPrevia) -> Contenido {
-        let p = Pedido { ruta, es_carpeta, tamano, ajustes, oscuro: true };
+        let p = Pedido { ruta, es_carpeta, tamano, ajustes, oscuro: true, adelanto: &|_| {}, cancelado: &|| false };
         sacar(&p, &Herramientas::default())
     }
 
@@ -252,6 +328,20 @@ mod pruebas {
         let grande = ajustes.tope_bytes() + 1;
         assert!(matches!(pedir(Path::new("x.txt"), false, grande, &ajustes), Contenido::Nada(_)));
         assert!(matches!(pedir(Path::new("x"), true, 0, &ajustes), Contenido::Nada("Carpeta")));
+        let sin_tope = AjustesPrevia { tope_mb: super::super::ajustes::SIN_TOPE, texto: true, ..Default::default() };
+        assert!(
+            !matches!(pedir(Path::new("x.txt"), false, u64::MAX - 1, &sin_tope), Contenido::Nada(m) if m.contains("tope"))
+        );
+    }
+
+    #[test]
+    fn los_videos_apagados_ya_no_se_reproducen() {
+        assert!(Clase::Video.permitida(&AjustesPrevia { videos: false, ..Default::default() }));
+        let nada = AjustesPrevia { videos: false, documentos: false, ..Default::default() };
+        assert!(!Clase::Video.permitida(&nada));
+        // Un video que no existe no se abre: queda su miniatura o nada, nunca el reproductor.
+        let p = pedir(Path::new(r"C:\no\existe.mp4"), false, u64::MAX, &AjustesPrevia::default());
+        assert!(!matches!(p, Contenido::Video));
     }
 
     #[test]
@@ -261,6 +351,37 @@ mod pruebas {
         std::fs::write(&ruta, "fn main() { let x = 1; }\n").unwrap();
         let Contenido::Texto(_, tramos) = pedir(&ruta, false, 1, &AjustesPrevia::default()) else { panic!("texto") };
         assert!(tramos.len() > 1);
+    }
+
+    #[test]
+    fn un_gif_animado_trae_sus_cuadros() {
+        use image::codecs::gif::GifEncoder;
+        let carpeta = tempfile::tempdir().unwrap();
+        let ruta = carpeta.path().join("anima.gif");
+        {
+            let mut gif = GifEncoder::new(std::fs::File::create(&ruta).unwrap());
+            for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+                let buffer = image::RgbaImage::from_pixel(4, 4, image::Rgba(color));
+                gif.encode_frame(image::Frame::new(buffer)).unwrap();
+            }
+        }
+        let primero = std::cell::Cell::new(false);
+        let p = Pedido {
+            ruta: &ruta,
+            es_carpeta: false,
+            tamano: 1,
+            ajustes: &AjustesPrevia::default(),
+            oscuro: true,
+            adelanto: &|c| primero.set(matches!(c, Contenido::Imagen(_))),
+            cancelado: &|| false,
+        };
+        let Some(Contenido::Animacion(cuadros)) = animacion(&p) else { panic!("debía ser animación") };
+        assert!(primero.get(), "el primer cuadro sale antes");
+        let cancelado = Pedido { cancelado: &|| true, ..p };
+        assert!(matches!(animacion(&cancelado), Some(Contenido::Nada(_))));
+        assert_eq!(cuadros.len(), 2);
+        // Rojo en BGRA: el azul primero.
+        assert_eq!(&cuadros[0].buffer().as_raw()[..4], &[0, 0, 255, 255]);
     }
 
     #[test]

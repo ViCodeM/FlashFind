@@ -8,15 +8,17 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, CursorStyle, DispatchPhase, Div, HighlightStyle, ImageSource, InteractiveElement, IntoElement,
-    MouseButton, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement, StatefulInteractiveElement, Styled,
-    StyledImage, StyledText, Window, canvas, div, img, px,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement, StatefulInteractiveElement,
+    Styled, StyledImage, StyledText, Window, canvas, div, img, px, relative,
 };
 
 use super::Completa;
 use crate::busqueda::estado::ruta_de;
 use crate::formato;
+use crate::sistema::reproductor::reloj;
 use crate::sistema::visor::Lugar;
 use crate::vista::tema::Tema;
+use crate::vista_previa::video::avance;
 use crate::vista_previa::{AjustesPrevia, Mostrado, Tramo, ajustes::ANCHO_MINIMO};
 
 /// La franja que se toma para cambiar el ancho.
@@ -200,15 +202,33 @@ impl Completa {
         if tapado || !matches!(self.previa.mostrado, Mostrado::Visor) {
             self.previa.hueco.borrow_mut().quitar();
         }
+        match (&self.previa.mostrado, tapado) {
+            (Mostrado::Video, true) => self.previa.video.borrow_mut().esconder(),
+            (Mostrado::Video, false) => {}
+            _ => self.previa.video.borrow_mut().quitar(),
+        }
         match &self.previa.mostrado {
             Mostrado::Imagen(imagen) => caja
                 .p(px(8.))
-                .child(img(ImageSource::Render(imagen.clone())).size_full().object_fit(ObjectFit::Contain))
+                .child(
+                    img(ImageSource::Render(imagen.clone()))
+                        .id("imagen-previa")
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
                 .into_any_element(),
             Mostrado::Texto(texto, tramos) => codigo(caja, texto, tramos),
             Mostrado::Markdown(texto) => markdown(caja, texto, tema),
             Mostrado::Visor if !tapado => caja.child(self.hueco_del_visor(cx)).into_any_element(),
             Mostrado::Visor => aviso(caja, "", tema),
+            Mostrado::Video if self.previa.video.borrow().fallo() => {
+                aviso(caja, "Windows no pudo reproducir este video. Ábrelo con su reproductor.", tema)
+            }
+            Mostrado::Video => {
+                let pantalla = div().flex_1().min_h_0().w_full().bg(gpui_kit::black());
+                let pantalla = if tapado { pantalla } else { pantalla.child(self.hueco_del_video()) };
+                caja.flex().flex_col().child(pantalla).child(self.controles_video(cx)).into_any_element()
+            }
             Mostrado::Cargando => aviso(caja, "Cargando…", tema),
             Mostrado::Nada(motivo) => aviso(caja, motivo, tema),
         }
@@ -236,6 +256,135 @@ impl Completa {
             },
         )
         .size_full()
+    }
+
+    /// Como el del visor: al pintarse, el video queda justo encima.
+    fn hueco_del_video(&self) -> impl IntoElement {
+        let video = self.previa.video.clone();
+        let ruta = self.previa.ruta().map(std::path::Path::to_path_buf);
+        let padre = self.nativa.map(|n| n.crudo());
+        canvas(
+            |_, _, _| {},
+            move |limites, _, window, _| {
+                let (Some(ruta), Some(padre)) = (&ruta, padre) else { return };
+                let escala = window.scale_factor();
+                let a_fisico = |v: gpui_kit::Pixels| (f32::from(v) * escala).round() as i32;
+                let lugar = Lugar {
+                    x: a_fisico(limites.origin.x),
+                    y: a_fisico(limites.origin.y),
+                    ancho: a_fisico(limites.size.width),
+                    alto: a_fisico(limites.size.height),
+                };
+                video.borrow_mut().poner(padre, lugar, ruta);
+            },
+        )
+        .size_full()
+    }
+
+    /// Reproducir o pausar, la barra de tiempo (se toca para saltar), el
+    /// tiempo y el sonido. Mientras suena se repinta cuatro veces por segundo.
+    fn controles_video(&mut self, cx: &mut Context<Self>) -> Div {
+        let tema = self.tema;
+        let repetir = self.ajustes_previa(cx).video_repetir;
+        let (sonando, (posicion, total), mudo) = {
+            let mut v = self.previa.video.borrow_mut();
+            v.repetir = repetir;
+            (v.sonando(), v.tiempo(), v.mudo)
+        };
+        if sonando || self.previa.vigilando_video() {
+            self.pedir_reloj(cx);
+        }
+        let (icono, letrero) = if sonando { (Icono::Pause, "Pausa") } else { (Icono::Play, "Reproducir") };
+        let reproducir = boton_video("video-reproducir", icono, letrero, tema).on_click(cx.listener(|c, _, _, cx| {
+            c.previa.video.borrow().alternar();
+            c.previa.vigilar_video();
+            cx.notify();
+        }));
+        let (icono, letrero) = if mudo { (Icono::VolumeX, "Con sonido") } else { (Icono::Volume2, "Sin sonido") };
+        let sonido = boton_video("video-sonido", icono, letrero, tema).on_click(cx.listener(|c, _, _, cx| {
+            c.previa.video.borrow_mut().alternar_sonido();
+            cx.notify();
+        }));
+        let tiempo = match total {
+            Some(t) => format!("{} / {}", reloj(posicion), reloj(t)),
+            None => reloj(posicion),
+        };
+        let letrero = if repetir { "Repetir: sí" } else { "Repetir: no" };
+        let repetir_boton = boton_video("video-repetir", Icono::Repeat, letrero, tema)
+            .text_color(if repetir { tema.acento } else { tema.tenue })
+            .on_click(cx.listener(move |c, _, _, cx| {
+                c.compartido.update(cx, |co, cx| co.ajustar(|e| e.previa.video_repetir = !repetir, cx));
+                cx.notify();
+            }));
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(40.))
+            .px(px(6.))
+            .border_t_1()
+            .border_color(tema.separador)
+            .child(reproducir)
+            .child(self.barra_de_tiempo(avance(posicion, total), cx))
+            .child(div().flex_none().text_size(px(12.)).text_color(tema.tenue).child(tiempo))
+            .child(repetir_boton)
+            .child(sonido)
+    }
+
+    /// La barra se toca (o se arrastra un clic) para saltar a ese momento.
+    fn barra_de_tiempo(&self, lleno: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let tema = self.tema;
+        let medida = self.previa.barra.clone();
+        let medir = canvas(
+            move |limites, _, _| medida.set((f32::from(limites.origin.x), f32::from(limites.size.width))),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+        let pista = div()
+            .w_full()
+            .h(px(4.))
+            .rounded(px(2.))
+            .bg(tema.borde)
+            .child(div().h_full().w(relative(lleno)).rounded(px(2.)).bg(tema.acento));
+        div()
+            .id("video-barra")
+            .flex_1()
+            .min_w(px(40.))
+            .h(px(20.))
+            .relative()
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .child(medir)
+            .child(pista)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|c, e: &MouseDownEvent, _, cx| {
+                    let (x, ancho) = c.previa.barra.get();
+                    if ancho > 0. {
+                        c.previa.video.borrow().ir_a((f32::from(e.position.x) - x) / ancho);
+                        c.previa.vigilar_video();
+                        cx.notify();
+                    }
+                }),
+            )
+    }
+
+    /// Un solo repintado pendiente a la vez, en un cuarto de segundo.
+    fn pedir_reloj(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.previa.reloj_pedido, true) {
+            return;
+        }
+        cx.spawn(async move |c, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+            let _ = c.update(cx, |c, cx| {
+                c.previa.reloj_pedido = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn detalles(&self, f: &flashfind_protocolo::Fila, abiertos: bool, cx: &mut Context<Self>) -> Div {
@@ -269,6 +418,22 @@ impl Completa {
             },
         )
     }
+}
+
+fn boton_video(id: &'static str, icono: Icono, letrero: &'static str, tema: Tema) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .size(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .text_color(tema.texto)
+        .cursor_pointer()
+        .hover(|b| b.bg(tema.seleccion))
+        .child(Icon::new(icono).size(px(16.)))
+        .tooltip(crate::vista::letrero::de(letrero, tema))
 }
 
 fn tipo_de(f: &flashfind_protocolo::Fila) -> String {

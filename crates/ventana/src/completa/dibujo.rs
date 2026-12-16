@@ -25,6 +25,9 @@ impl Render for Completa {
         let tema = self.tema;
         let ajustes = self.ajustes_previa(cx);
         self.seguir_la_seleccion(&ajustes);
+        for imagen in self.previa.imagenes_por_soltar() {
+            let _ = window.drop_image(imagen);
+        }
         let tapado = self.filtros.abierto || self.operaciones.menu.is_some() || self.operaciones.dialogo.is_some();
         let previa = self.previa(&ajustes, tapado, cx);
         let cuerpo = div().flex_1().min_h_0().flex().child(self.tabla(cx)).children(previa);

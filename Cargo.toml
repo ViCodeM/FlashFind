@@ -18,7 +18,7 @@ members = [
 exclude = ["herramientas"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["Ing. Víctor Maldonado"]
 license = "Propietaria"
@@ -44,3 +44,12 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# En desarrollo, los decodificadores de imagen optimizados: sin esto un GIF
+# grande tarda segundos y la prueba no se parece a la versión final.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.gif]
+opt-level = 3
+[profile.dev.package.weezl]
+opt-level = 3
