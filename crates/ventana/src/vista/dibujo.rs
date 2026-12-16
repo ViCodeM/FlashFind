@@ -123,7 +123,7 @@ impl Barra {
             return partes::mensaje(texto, color, ALTO_FILA);
         }
         if self.mostrar_recientes() {
-            return recientes::dibujar(self, cx);
+            return recientes::dibujar(&self.recientes, self.reciente, &self.lista_recientes, tema, cx);
         }
         let Resultado::Filas { filas, .. } = busqueda.resultado() else { return div().into_any_element() };
         // Solo se dibujan las filas a la vista; la rueda del ratón y las

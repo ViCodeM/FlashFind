@@ -7,6 +7,7 @@ mod acciones_previa;
 mod dibujo;
 mod lugar;
 mod previa;
+mod recientes;
 
 use std::sync::Arc;
 
@@ -48,6 +49,8 @@ pub struct Completa {
     pub(crate) nativa: Option<Nativa>,
     /// El panel de la derecha con la vista previa del archivo elegido.
     pub(crate) previa: crate::vista_previa::VistaPrevia,
+    /// Dónde va la lista de búsquedas recientes (con la caja vacía).
+    pub(crate) lista_recientes: gpui_kit::ScrollHandle,
     /// Cómo la dejó el usuario (sin contar minimizada): se guarda al cerrar.
     lugar: lugar::LugarCompleta,
     _avisos: Vec<Subscription>,
@@ -97,6 +100,7 @@ impl Completa {
             filtros: PanelDeFiltros::default(),
             nativa: Nativa::de(window),
             previa,
+            lista_recientes: gpui_kit::ScrollHandle::new(),
             lugar: lugar::LugarCompleta::de(window.window_bounds()),
             _avisos: avisos,
         };
@@ -246,7 +250,7 @@ impl Completa {
         self.compartido.update(cx, |c, _| c.icono(clave))
     }
 
-    fn al_escribir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn al_escribir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().to_string();
         self.problema = None;
         self.buscador.escribir(&texto);

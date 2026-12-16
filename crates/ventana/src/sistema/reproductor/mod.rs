@@ -45,6 +45,19 @@ pub trait Motor {
     fn volumen(&self, volumen: u8);
     /// Se abrió pero no pudo leer el video.
     fn fallo(&self) -> bool;
+    /// Abre el mismo video a pantalla completa, desde donde va. `None` si
+    /// este motor no sabe (Media Foundation).
+    fn pantalla_completa(&self, _: &Arranque, _repetir: bool) -> Option<Box<dyn Grande>> {
+        None
+    }
+}
+
+/// El video a pantalla completa, en su propia ventana (Esc la cierra).
+pub trait Grande {
+    /// Ya se cerró.
+    fn cerrado(&mut self) -> bool;
+    /// Dónde iba (para seguir desde ahí en el panel).
+    fn posicion(&self) -> Option<Duration>;
 }
 
 /// El motor que tocó para este video.
@@ -79,6 +92,17 @@ impl std::ops::Deref for Reproductor {
 #[cfg(windows)]
 pub fn se_puede_abrir(ruta: &Path) -> bool {
     if mpv::programa().is_some() { ruta.is_file() } else { media_foundation::se_puede_abrir(ruta) }
+}
+
+/// Si está mpv, que es quien sabe abrir la pantalla completa.
+#[cfg(windows)]
+pub fn hay_pantalla_completa() -> bool {
+    mpv::programa().is_some()
+}
+
+#[cfg(not(windows))]
+pub fn hay_pantalla_completa() -> bool {
+    false
 }
 
 #[cfg(not(windows))]

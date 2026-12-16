@@ -1,16 +1,16 @@
-//! Las búsquedas recientes, cuando la barra está sin nada escrito: un
-//! título con «Borrar historial» y una fila por búsqueda (reloj, texto y su
-//! × para quitarla). Clic o Enter la vuelve a buscar.
+//! Las búsquedas recientes, cuando la barra o la ventana completa están sin
+//! nada escrito: un título con «Borrar historial» y una fila por búsqueda
+//! (reloj, texto y su × para quitarla). Clic (o Enter, en la barra) la
+//! vuelve a buscar.
 
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, StatefulInteractiveElement,
-    Styled, div, px,
+    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, ScrollHandle,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use super::tema::Tema;
-use crate::barra::Barra;
 
 const ALTO_TITULO: f32 = 30.;
 const ALTO_RECIENTE: f32 = 36.;
@@ -22,15 +22,26 @@ pub fn alto(n: usize) -> f32 {
     ALTO_TITULO + n as f32 * ALTO_RECIENTE + MARGEN
 }
 
-pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> AnyElement {
-    let tema = barra.tema;
+/// Lo que hace la ventana que las muestra al tocarlas.
+pub trait ConRecientes: 'static + Sized {
+    /// La vuelve a escribir y la busca.
+    fn buscar_reciente(&mut self, indice: usize, window: &mut Window, cx: &mut Context<Self>);
+    /// La quita del historial sin buscarla.
+    fn olvidar(&mut self, indice: usize, window: &mut Window, cx: &mut Context<Self>);
+    fn olvidar_todo(&mut self, window: &mut Window, cx: &mut Context<Self>);
+}
+
+/// `elegida`: la que marcan las flechas, si hay.
+pub fn dibujar<V: ConRecientes>(
+    recientes: &[String],
+    elegida: Option<usize>,
+    desplazar: &ScrollHandle,
+    tema: Tema,
+    cx: &mut Context<V>,
+) -> AnyElement {
     let titulo = titulo(tema, cx);
-    let filas: Vec<_> = barra
-        .recientes
-        .iter()
-        .enumerate()
-        .map(|(i, texto)| fila(i, texto.clone(), barra.reciente == Some(i), tema, cx))
-        .collect();
+    let filas: Vec<_> =
+        recientes.iter().enumerate().map(|(i, texto)| fila(i, texto.clone(), elegida == Some(i), tema, cx)).collect();
     div()
         .flex_1()
         .min_h_0()
@@ -45,13 +56,13 @@ pub fn dibujar(barra: &Barra, cx: &mut Context<Barra>) -> AnyElement {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .track_scroll(&barra.lista_recientes)
+                .track_scroll(desplazar)
                 .children(filas),
         )
         .into_any_element()
 }
 
-fn titulo(tema: Tema, cx: &mut Context<Barra>) -> AnyElement {
+fn titulo<V: ConRecientes>(tema: Tema, cx: &mut Context<V>) -> AnyElement {
     div()
         .h(px(ALTO_TITULO))
         .px(px(10.))
@@ -71,12 +82,12 @@ fn titulo(tema: Tema, cx: &mut Context<Barra>) -> AnyElement {
                 .cursor_pointer()
                 .hover(|b| b.bg(tema.seleccion))
                 .child("Borrar historial")
-                .on_click(cx.listener(|barra, _, window, cx| barra.olvidar_todo(window, cx))),
+                .on_click(cx.listener(|v: &mut V, _, window, cx| v.olvidar_todo(window, cx))),
         )
         .into_any_element()
 }
 
-fn fila(i: usize, texto: String, elegida: bool, tema: Tema, cx: &mut Context<Barra>) -> AnyElement {
+fn fila<V: ConRecientes>(i: usize, texto: String, elegida: bool, tema: Tema, cx: &mut Context<V>) -> AnyElement {
     div()
         .id(("reciente", i))
         .h(px(ALTO_RECIENTE))
@@ -92,12 +103,12 @@ fn fila(i: usize, texto: String, elegida: bool, tema: Tema, cx: &mut Context<Bar
         .child(Icon::new(gpui_kit::assets::IconName::RotateCcwClock).size(px(16.)).text_color(tema.tenue))
         .child(div().flex_1().min_w_0().truncate().text_size(px(14.)).text_color(tema.texto).child(texto))
         .child(quitar(i, tema, cx))
-        .on_click(cx.listener(move |barra, _, window, cx| barra.buscar_reciente(i, window, cx)))
+        .on_click(cx.listener(move |v: &mut V, _, window, cx| v.buscar_reciente(i, window, cx)))
         .into_any_element()
 }
 
 /// La × de una búsqueda: la quita del historial sin buscarla.
-fn quitar(i: usize, tema: Tema, cx: &mut Context<Barra>) -> impl IntoElement {
+fn quitar<V: ConRecientes>(i: usize, tema: Tema, cx: &mut Context<V>) -> impl IntoElement {
     div()
         .id(("quitar-reciente", i))
         .flex_none()
@@ -110,8 +121,8 @@ fn quitar(i: usize, tema: Tema, cx: &mut Context<Barra>) -> impl IntoElement {
         .hover(|x| x.bg(tema.acento_fondo).text_color(tema.texto))
         .child(Icon::new(gpui_kit::assets::IconName::X).size(px(13.)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |barra, _, window, cx| {
+        .on_click(cx.listener(move |v: &mut V, _, window, cx| {
             cx.stop_propagation();
-            barra.olvidar(i, window, cx);
+            v.olvidar(i, window, cx);
         }))
 }

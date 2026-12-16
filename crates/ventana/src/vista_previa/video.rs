@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::sistema::reproductor::{Arranque, Lugar, Reproductor};
+use crate::sistema::reproductor::{Arranque, Grande, Lugar, Reproductor};
 
 #[derive(Default)]
 pub struct HuecoDelVideo {
@@ -24,6 +24,8 @@ pub struct HuecoDelVideo {
     pub volumen: u8,
     /// Al terminar vuelve a empezar (de los ajustes).
     pub repetir: bool,
+    /// El mismo video abierto a pantalla completa; el del panel espera en pausa.
+    grande: Option<Box<dyn Grande>>,
 }
 
 impl HuecoDelVideo {
@@ -55,6 +57,7 @@ impl HuecoDelVideo {
 
     /// Lo cierra y suelta su memoria.
     pub fn quitar(&mut self) {
+        self.grande = None;
         self.reproductor = None;
         self.ruta = None;
         self.fallo = false;
@@ -106,6 +109,34 @@ impl HuecoDelVideo {
                 r.silenciar(false);
             }
         }
+    }
+
+    /// Si este video se puede ver a pantalla completa (con mpv).
+    pub fn puede_crecer(&self) -> bool {
+        crate::sistema::reproductor::hay_pantalla_completa() && self.reproductor.is_some() && !self.fallo()
+    }
+
+    /// Lo abre a pantalla completa desde donde va; el del panel se pausa.
+    pub fn pantalla_completa(&mut self) {
+        let Some(r) = &self.reproductor else { return };
+        let sonando = r.sonando();
+        let arranque = Arranque { arrancar: sonando || self.arrancar, mudo: self.mudo, volumen: self.volumen };
+        r.pausar();
+        self.grande = r.pantalla_completa(&arranque, self.repetir);
+    }
+
+    /// Está abierto a pantalla completa. Al cerrarse, el del panel queda
+    /// en pausa donde se dejó.
+    pub fn creciendo(&mut self) -> bool {
+        let Some(g) = &mut self.grande else { return false };
+        if !g.cerrado() {
+            return true;
+        }
+        if let (Some(r), Some(p)) = (&self.reproductor, g.posicion()) {
+            r.ir_a(p);
+        }
+        self.grande = None;
+        false
     }
 
     /// Dónde va y cuánto dura, si ya se sabe.

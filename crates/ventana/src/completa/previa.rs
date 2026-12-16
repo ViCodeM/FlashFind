@@ -288,12 +288,14 @@ impl Completa {
     fn controles_video(&mut self, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
         let repetir = self.ajustes_previa(cx).video_repetir;
-        let (sonando, (posicion, total), mudo, volumen) = {
+        let (sonando, (posicion, total), mudo, volumen, creciendo, puede_crecer) = {
             let mut v = self.previa.video.borrow_mut();
             v.repetir = repetir;
-            (v.sonando(), v.tiempo(), v.mudo, v.volumen)
+            let creciendo = v.creciendo();
+            (v.sonando(), v.tiempo(), v.mudo, v.volumen, creciendo, v.puede_crecer())
         };
-        if sonando || self.previa.vigilando_video() {
+        // A pantalla completa se mira de vez en cuando si ya se cerró.
+        if sonando || creciendo || self.previa.vigilando_video() {
             self.pedir_reloj(cx);
         }
         let (icono, letrero) = if sonando { (Icono::Pause, "Pausa") } else { (Icono::Play, "Reproducir") };
@@ -333,6 +335,15 @@ impl Completa {
             .child(repetir_boton)
             .child(sonido)
             .child(self.barra_de_volumen(volumen, mudo, cx))
+            .when(puede_crecer, |d| {
+                d.child(
+                    boton_video("video-pantalla-completa", Icono::Maximize, "Pantalla completa (Esc para salir)", tema)
+                        .on_click(cx.listener(|c, _, _, cx| {
+                            c.previa.video.borrow_mut().pantalla_completa();
+                            cx.notify();
+                        })),
+                )
+            })
     }
 
     /// La barra se toca para saltar a ese momento.
