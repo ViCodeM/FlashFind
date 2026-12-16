@@ -99,7 +99,7 @@ Los botones **Aa** (mayúsculas) y **ab** (palabra completa) y el panel de **Fil
 
 En la ventana completa, el panel de la derecha muestra el archivo elegido:
 
-- **Videos** que se reproducen dentro del panel: MP4, MKV, AVI, MOV, WMV, WebM, MPG/MPEG, TS/M2TS, 3GP y los demás que Windows sabe leer, de cualquier tamaño (se van leyendo al reproducir). Reproducir y pausa, barra para saltar, tiempo, repetir y sonido. HEVC, AV1 y VP9 necesitan las extensiones de video gratuitas de Microsoft Store; un formato que Windows no lee muestra su miniatura.
+- **Videos** que se reproducen dentro del panel, con su sonido: MP4, MKV, AVI, MOV, WMV, WebM, MPG/MPEG, TS/M2TS, 3GP, FLV, RMVB, VOB, HEVC, AV1, VP9 y casi cualquier otro, de cualquier tamaño (se van leyendo al reproducir). Reproducir y pausa, barra para saltar, tiempo, repetir, sonido y volumen (se recuerda para el siguiente video). Los reproduce [mpv](https://mpv.io), que va dentro del instalador y trae ffmpeg; si falta, FlashFind usa el motor de video de Windows, que abre menos formatos.
 - **GIF animados** con todos sus cuadros.
 - **Imágenes** dibujadas directo.
 - **Código** con colores de sintaxis para 591 lenguajes, en tema claro u oscuro según la app.
@@ -175,3 +175,5 @@ Usa trabajo de terceros con licencia MIT, cuyos avisos van en el instalador:
 - Iconos de archivos: [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), © Material Extensions.
 - Gramáticas de colores: [two-face](https://github.com/CosmicHorrorDev/two-face) (de [bat](https://github.com/sharkdp/bat)) y [pysyntect](https://github.com/spyder-ide/pysyntect) (© Spyder IDE), resaltado con [syntect](https://github.com/trishume/syntect).
 - Interfaz con [GPUI](https://www.gpui.rs).
+
+Los videos los reproduce [mpv](https://github.com/mpv-player/mpv) (compilación de [shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake), con ffmpeg), un programa aparte bajo la licencia GNU GPL. Va en la carpeta `mpv` del programa instalado, con su aviso y dónde está su código (`LEEME-mpv.txt`).

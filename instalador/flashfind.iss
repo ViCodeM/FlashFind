@@ -78,6 +78,11 @@ Source: "{#Raiz}\target\release\flashfind_menu.dll"; DestDir: "{app}"; Flags: ig
 Source: "{#Raiz}\target\menu-windows11\FlashFind-menu.msix"; DestDir: "{app}\menu"; Flags: ignoreversion
 Source: "{#Raiz}\target\menu-windows11\flashfind-menu.cer"; DestDir: "{app}\menu"; Flags: ignoreversion
 Source: "{#Raiz}\instalador\menu-windows11\menu.ps1"; DestDir: "{app}\menu"; Flags: ignoreversion
+; mpv, el reproductor de los videos de la vista previa (trae ffmpeg; GPL,
+; programa aparte). Lo descarga construir.ps1 en target\mpv.
+Source: "{#Raiz}\target\mpv\mpv.exe"; DestDir: "{app}\mpv"; Flags: ignoreversion
+Source: "{#Raiz}\target\mpv\mpv\fonts.conf"; DestDir: "{app}\mpv\mpv"; Flags: ignoreversion
+Source: "{#Raiz}\instalador\mpv\LEEME-mpv.txt"; DestDir: "{app}\mpv"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\FlashFind"; Filename: "{app}\flashfind-ventana.exe"; Comment: "Buscar archivos y carpetas al instante"

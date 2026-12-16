@@ -96,6 +96,8 @@ pub struct VistaPrevia {
     vigilar_hasta: Option<Instant>,
     /// Dónde quedó la barra de tiempo (x y ancho), para saber dónde se tocó.
     pub barra: Rc<Cell<(f32, f32)>>,
+    /// Lo mismo para la barra del volumen.
+    pub barra_volumen: Rc<Cell<(f32, f32)>>,
     /// El ancho mientras se arrastra el borde; se guarda al soltar.
     pub ancho: f32,
     pub arrastrando: bool,
@@ -140,6 +142,7 @@ impl VistaPrevia {
             vigilar_hasta: None,
             por_soltar: Vec::new(),
             barra: Rc::default(),
+            barra_volumen: Rc::default(),
             ancho: ancho as f32,
             arrastrando: false,
         }
@@ -166,6 +169,7 @@ impl VistaPrevia {
         let mut video = self.video.borrow_mut();
         video.quitar();
         video.arrancar = ajustes.video_solo;
+        video.volumen = ajustes.video_volumen;
         drop(video);
         self.nuevo_pedido();
         self.cambiar(Mostrado::Cargando);

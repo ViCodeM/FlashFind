@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::sistema::reproductor::{Lugar, Reproductor};
+use crate::sistema::reproductor::{Arranque, Lugar, Reproductor};
 
 #[derive(Default)]
 pub struct HuecoDelVideo {
@@ -20,8 +20,8 @@ pub struct HuecoDelVideo {
     pub mudo: bool,
     /// Si arranca solo al elegirlo (de los ajustes).
     pub arrancar: bool,
-    /// Sonaba la última vez que se miró: así se nota cuando termina.
-    sonaba: bool,
+    /// De 0 a 100 (de los ajustes). Se queda igual al pasar de un video a otro.
+    pub volumen: u8,
     /// Al terminar vuelve a empezar (de los ajustes).
     pub repetir: bool,
 }
@@ -33,7 +33,8 @@ impl HuecoDelVideo {
         if self.ruta.as_deref() != Some(ruta) {
             self.quitar();
             self.ruta = Some(ruta.to_path_buf());
-            self.reproductor = Reproductor::abrir(padre, lugar, ruta, self.arrancar, self.mudo);
+            let arranque = Arranque { arrancar: self.arrancar, mudo: self.mudo, volumen: self.volumen };
+            self.reproductor = Reproductor::abrir(padre, lugar, ruta, &arranque);
             self.fallo = self.reproductor.is_none();
         } else if let Some(r) = &self.reproductor {
             if self.lugar != lugar {
@@ -57,28 +58,25 @@ impl HuecoDelVideo {
         self.reproductor = None;
         self.ruta = None;
         self.fallo = false;
-        self.sonaba = false;
     }
 
+    /// No se pudo abrir, o se abrió pero no lo pudo leer.
     pub fn fallo(&self) -> bool {
-        self.fallo
+        self.fallo || self.reproductor.as_ref().is_some_and(|r| r.fallo())
     }
 
     /// Si está sonando. Al terminar vuelve a empezar (con «Repetir») o
     /// queda en pausa en el primer cuadro, no en un cuadro negro.
-    pub fn sonando(&mut self) -> bool {
+    pub fn sonando(&self) -> bool {
         let Some(r) = &self.reproductor else { return false };
-        let sonando = r.sonando();
-        if !sonando && self.sonaba && r.detenido() {
+        if r.termino() {
             r.reproducir();
             if self.repetir {
-                self.sonaba = true;
                 return true;
             }
             r.pausar();
         }
-        self.sonaba = sonando;
-        sonando
+        r.sonando()
     }
 
     /// Reproducir o pausar.
@@ -92,6 +90,21 @@ impl HuecoDelVideo {
         self.mudo = !self.mudo;
         if let Some(r) = &self.reproductor {
             r.silenciar(self.mudo);
+        }
+    }
+
+    /// De 0 a 100. Subirlo le quita lo mudo.
+    pub fn poner_volumen(&mut self, volumen: u8) {
+        self.volumen = volumen.min(100);
+        let con_sonido = self.mudo && self.volumen > 0;
+        if con_sonido {
+            self.mudo = false;
+        }
+        if let Some(r) = &self.reproductor {
+            r.volumen(self.volumen);
+            if con_sonido {
+                r.silenciar(false);
+            }
         }
     }
 
@@ -137,6 +150,8 @@ mod pruebas {
         h.ir_a(0.5);
         h.alternar_sonido();
         assert!(h.mudo && !h.sonando() && !h.fallo());
+        h.poner_volumen(250);
+        assert!(!h.mudo && h.volumen == 100);
         assert_eq!(h.tiempo(), (Duration::ZERO, None));
     }
 }
