@@ -124,7 +124,7 @@ fn extensiones(clase: Clase) -> &'static str {
         Clase::Documentos => "pdf;doc;docx;xls;xlsx;ppt;pptx;odt;ods;odp;txt;rtf;csv;md",
         Clase::Imagenes => "jpg;jpeg;png;gif;bmp;webp;svg;tif;tiff;heic;ico;raw",
         Clase::Audio => "mp3;wav;flac;aac;ogg;m4a;wma;opus",
-        Clase::Video => "mp4;mkv;avi;mov;wmv;webm;m4v;mpg;mpeg",
+        Clase::Video => "mp4;mkv;avi;mov;wmv;webm;m4v;mpg;mpeg;flv;ts;m2ts;mts;3gp;vob;rmvb;rm;ogv;divx",
         Clase::Comprimidos => "zip;rar;7z;tar;gz;bz2;xz;iso",
         Clase::Programas => "exe;msi;bat;cmd;ps1;lnk",
     }

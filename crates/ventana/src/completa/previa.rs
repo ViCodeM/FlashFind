@@ -222,7 +222,8 @@ impl Completa {
             Mostrado::Visor if !tapado => caja.child(self.hueco_del_visor(cx)).into_any_element(),
             Mostrado::Visor => aviso(caja, "", tema),
             Mostrado::Video if self.previa.video.borrow().fallo() => {
-                aviso(caja, "Windows no pudo reproducir este video. Ábrelo con su reproductor.", tema)
+                self.previa.video.borrow_mut().esconder();
+                aviso(caja, "No se pudo reproducir este video. Ábrelo con su reproductor.", tema)
             }
             Mostrado::Video => {
                 let pantalla = div().flex_1().min_h_0().w_full().bg(gpui_kit::black());
@@ -282,14 +283,15 @@ impl Completa {
     }
 
     /// Reproducir o pausar, la barra de tiempo (se toca para saltar), el
-    /// tiempo y el sonido. Mientras suena se repinta cuatro veces por segundo.
+    /// tiempo, repetir, el sonido y su volumen. Mientras suena se repinta
+    /// cuatro veces por segundo.
     fn controles_video(&mut self, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
         let repetir = self.ajustes_previa(cx).video_repetir;
-        let (sonando, (posicion, total), mudo) = {
+        let (sonando, (posicion, total), mudo, volumen) = {
             let mut v = self.previa.video.borrow_mut();
             v.repetir = repetir;
-            (v.sonando(), v.tiempo(), v.mudo)
+            (v.sonando(), v.tiempo(), v.mudo, v.volumen)
         };
         if sonando || self.previa.vigilando_video() {
             self.pedir_reloj(cx);
@@ -330,14 +332,51 @@ impl Completa {
             .child(div().flex_none().text_size(px(12.)).text_color(tema.tenue).child(tiempo))
             .child(repetir_boton)
             .child(sonido)
+            .child(self.barra_de_volumen(volumen, mudo, cx))
     }
 
-    /// La barra se toca (o se arrastra un clic) para saltar a ese momento.
-    fn barra_de_tiempo(&self, lleno: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    /// La barra se toca para saltar a ese momento.
+    fn barra_de_tiempo(&self, lleno: f32, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
+        let barra =
+            self.barra("video-barra", lleno, self.tema.acento, self.previa.barra.clone(), cx, |c, fraccion, cx| {
+                c.previa.video.borrow().ir_a(fraccion);
+                c.previa.vigilar_video();
+                cx.notify();
+            });
+        barra.flex_1().min_w(px(40.))
+    }
+
+    /// El volumen, de 0 a 100: se toca a la altura que se quiere y se
+    /// recuerda para los siguientes videos.
+    fn barra_de_volumen(&self, volumen: u8, mudo: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let tema = self.tema;
-        let medida = self.previa.barra.clone();
+        let lleno = f32::from(volumen) / 100.;
+        let color = if mudo { tema.tenue } else { tema.acento };
+        let barra =
+            self.barra("video-volumen", lleno, color, self.previa.barra_volumen.clone(), cx, |c, fraccion, cx| {
+                let volumen = (fraccion.clamp(0., 1.) * 100.).round() as u8;
+                c.previa.video.borrow_mut().poner_volumen(volumen);
+                c.compartido.update(cx, |co, cx| co.ajustar(|e| e.previa.video_volumen = volumen, cx));
+                cx.notify();
+            });
+        barra.flex_none().w(px(64.)).tooltip(crate::vista::letrero::de("Volumen", tema))
+    }
+
+    /// Una barra delgada que se toca para elegir un punto: `al_tocar`
+    /// recibe la fracción, de 0 (izquierda) a 1 (derecha).
+    fn barra(
+        &self,
+        id: &'static str,
+        lleno: f32,
+        color: gpui_kit::Rgba,
+        medida: std::rc::Rc<std::cell::Cell<(f32, f32)>>,
+        cx: &mut Context<Self>,
+        al_tocar: fn(&mut Self, f32, &mut Context<Self>),
+    ) -> gpui_kit::Stateful<Div> {
+        let tema = self.tema;
+        let medidor = medida.clone();
         let medir = canvas(
-            move |limites, _, _| medida.set((f32::from(limites.origin.x), f32::from(limites.size.width))),
+            move |limites, _, _| medidor.set((f32::from(limites.origin.x), f32::from(limites.size.width))),
             |_, _, _, _| {},
         )
         .absolute()
@@ -347,11 +386,9 @@ impl Completa {
             .h(px(4.))
             .rounded(px(2.))
             .bg(tema.borde)
-            .child(div().h_full().w(relative(lleno)).rounded(px(2.)).bg(tema.acento));
+            .child(div().h_full().w(relative(lleno)).rounded(px(2.)).bg(color));
         div()
-            .id("video-barra")
-            .flex_1()
-            .min_w(px(40.))
+            .id(id)
             .h(px(20.))
             .relative()
             .flex()
@@ -361,12 +398,10 @@ impl Completa {
             .child(pista)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|c, e: &MouseDownEvent, _, cx| {
-                    let (x, ancho) = c.previa.barra.get();
+                cx.listener(move |c, e: &MouseDownEvent, _, cx| {
+                    let (x, ancho) = medida.get();
                     if ancho > 0. {
-                        c.previa.video.borrow().ir_a((f32::from(e.position.x) - x) / ancho);
-                        c.previa.vigilar_video();
-                        cx.notify();
+                        al_tocar(c, (f32::from(e.position.x) - x) / ancho, cx);
                     }
                 }),
             )

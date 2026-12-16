@@ -1,0 +1,19 @@
+mpv: el reproductor que FlashFind usa para los videos de la vista previa
+=======================================================================
+
+FlashFind trae mpv.exe como un programa aparte (en esta carpeta). FlashFind
+lo abre para dibujar el video dentro del panel y no está enlazado con él.
+
+mpv es software libre, bajo la licencia GNU GPL, versión 2 o posterior.
+La compilación que se incluye (shinchiro/mpv-winbuild-cmake) trae ffmpeg y
+otras bibliotecas libres; en conjunto se distribuye bajo la GNU GPL v3.
+
+- Licencia GPL v3: https://www.gnu.org/licenses/gpl-3.0.html
+- Código de mpv:   https://github.com/mpv-player/mpv
+- Esta compilación y sus recetas:
+  https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+  (mpv-x86_64-20261210-git-afd386480c.7z)
+- Código de ffmpeg: https://ffmpeg.org/download.html
+
+Si borras esta carpeta, FlashFind sigue funcionando: reproduce los videos
+con el motor de Windows (Media Foundation), que abre menos formatos.

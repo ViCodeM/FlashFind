@@ -6,6 +6,8 @@ pub const ANCHO_MINIMO: u32 = 220;
 pub const ANCHO_MAXIMO: u32 = 900;
 /// Los topes de tamaño que se ofrecen, en MB: un archivo más grande no se lee.
 pub const TOPES: [u32; 4] = [10, 50, 200, 1000];
+/// El volumen más alto del video (el del sistema, sin pasarse).
+pub const VOLUMEN_MAXIMO: u8 = 100;
 /// `tope_mb` en cero: sin límite.
 pub const SIN_TOPE: u32 = 0;
 /// Lo más que se deja escribir a mano: 100 GB.
@@ -36,6 +38,8 @@ pub struct AjustesPrevia {
     pub video_solo: bool,
     /// Al terminar, el video vuelve a empezar.
     pub video_repetir: bool,
+    /// De 0 a 100.
+    pub video_volumen: u8,
     /// En MB; `SIN_TOPE` para no poner límite. Los videos no cuentan: no se leen enteros.
     pub tope_mb: u32,
 }
@@ -53,6 +57,7 @@ impl Default for AjustesPrevia {
             videos: true,
             video_solo: true,
             video_repetir: false,
+            video_volumen: 100,
             tope_mb: 50,
         }
     }
@@ -76,7 +81,7 @@ impl AjustesPrevia {
 
     pub fn a_texto(&self) -> String {
         format!(
-            "previa_abierta={}\nprevia_ancho={}\nprevia_detalles={}\nprevia_imagenes={}\nprevia_texto={}\nprevia_documentos={}\nprevia_markdown={}\nprevia_videos={}\nprevia_video_solo={}\nprevia_video_repetir={}\nprevia_tope_mb={}\n",
+            "previa_abierta={}\nprevia_ancho={}\nprevia_detalles={}\nprevia_imagenes={}\nprevia_texto={}\nprevia_documentos={}\nprevia_markdown={}\nprevia_videos={}\nprevia_video_solo={}\nprevia_video_repetir={}\nprevia_video_volumen={}\nprevia_tope_mb={}\n",
             si_no(self.abierta),
             self.ancho,
             si_no(self.detalles),
@@ -87,6 +92,7 @@ impl AjustesPrevia {
             si_no(self.videos),
             si_no(self.video_solo),
             si_no(self.video_repetir),
+            self.video_volumen,
             self.tope_mb,
         )
     }
@@ -98,6 +104,9 @@ impl AjustesPrevia {
                 self.ancho = valor.parse::<u32>().map_or(self.ancho, |n| n.clamp(ANCHO_MINIMO, ANCHO_MAXIMO))
             }
             "previa_tope_mb" => self.tope_mb = tope_de(valor).unwrap_or(self.tope_mb),
+            "previa_video_volumen" => {
+                self.video_volumen = valor.parse::<u8>().map_or(self.video_volumen, |n| n.min(VOLUMEN_MAXIMO))
+            }
             _ => return self.leer_interruptor(clave, valor),
         }
         true
@@ -146,6 +155,7 @@ mod pruebas {
             videos: false,
             video_solo: false,
             video_repetir: true,
+            video_volumen: 35,
             tope_mb: 750,
         };
         let mut b = AjustesPrevia::default();
@@ -166,6 +176,11 @@ mod pruebas {
         assert_eq!((a.tope_mb, a.abierta), (50, true));
         a.leer("previa_tope_mb", "7");
         assert_eq!(a.tope_mb, 7);
+        a.leer("previa_video_volumen", "250");
+        assert_eq!(a.video_volumen, 100);
+        a.leer("previa_video_volumen", "300");
+        a.leer("previa_video_volumen", "alto");
+        assert_eq!(a.video_volumen, 100);
         assert!(!a.leer("tema", "oscuro"));
         assert_eq!(AjustesPrevia::ancho_valido(5000.), ANCHO_MAXIMO);
     }
@@ -173,7 +188,7 @@ mod pruebas {
     #[test]
     fn el_ancho_no_cambia_lo_que_se_muestra() {
         let a = AjustesPrevia::default();
-        assert!(a.mismo_contenido(&AjustesPrevia { ancho: 700, detalles: false, ..a.clone() }));
+        assert!(a.mismo_contenido(&AjustesPrevia { ancho: 700, detalles: false, video_volumen: 10, ..a.clone() }));
         assert!(!a.mismo_contenido(&AjustesPrevia { videos: false, ..a.clone() }));
     }
 

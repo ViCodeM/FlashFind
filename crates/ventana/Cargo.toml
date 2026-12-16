@@ -19,6 +19,7 @@ gpui-kit = "0.12"
 global-hotkey = "0.11"
 image = { version = "0.25", default-features = false, features = ["gif"] }
 raw-window-handle = "0.6"
+serde_json = "1"
 smallvec = "1"
 tray-icon = "0.28"
 syntect = { version = "5.3.0", default-features = false, features = ["default-fancy"] }
@@ -48,6 +49,7 @@ windows = { version = "0.62", features = [
     "Win32_Media_MediaFoundation",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_JobObjects",
     "Win32_System_Variant",
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",
