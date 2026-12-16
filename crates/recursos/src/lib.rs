@@ -18,6 +18,9 @@ pub fn poner(descripcion: &str) {
     }
     let icono = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../recursos/icono/flashfind.ico");
     println!("cargo:rerun-if-changed={}", icono.display());
+    // La versión de Propiedades → Detalles sale del Cargo.toml del espacio de trabajo.
+    let espacio = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+    println!("cargo:rerun-if-changed={}", espacio.display());
     let mut recursos = winresource::WindowsResource::new();
     recursos
         .set_icon_with_id(&icono.to_string_lossy(), &ID_DEL_ICONO.to_string())

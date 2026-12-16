@@ -1878,8 +1878,10 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "flashfind-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "anstream",
+ "anstyle",
  "chrono",
  "clap",
  "flashfind-dominio",
@@ -1887,18 +1889,19 @@ dependencies = [
  "flashfind-plataforma",
  "flashfind-protocolo",
  "flashfind-recursos",
+ "terminal_size",
 ]
 
 [[package]]
 name = "flashfind-dominio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "flashfind-fuente-ntfs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flashfind-dominio",
  "rayon",
@@ -1907,7 +1910,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-fuente-recorrido"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flashfind-dominio",
  "notify 8.2.2",
@@ -1918,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-indexador"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flashfind-dominio",
  "flashfind-motor",
@@ -1928,7 +1931,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-menu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -1936,7 +1939,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-motor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flashfind-dominio",
  "memchr",
@@ -1947,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-plataforma"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flashfind-dominio",
  "flashfind-fuente-ntfs",
@@ -1960,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-protocolo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "postcard",
  "serde",
@@ -1970,14 +1973,14 @@ dependencies = [
 
 [[package]]
 name = "flashfind-recursos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "winresource",
 ]
 
 [[package]]
 name = "flashfind-servicio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "flashfind-dominio",
@@ -1992,7 +1995,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-ventana"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "flashfind-dominio",
@@ -7401,6 +7404,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "terminal_size"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
+dependencies = [
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

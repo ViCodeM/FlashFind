@@ -49,6 +49,8 @@ SolidCompression=yes
 ; El arranque con Windows va en la cuenta del usuario (HKCU), igual que la
 ; opción del menú del icono.
 UsedUserAreasWarning=no
+; Avisa a las terminales nuevas que el PATH cambió.
+ChangesEnvironment=yes
 
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -60,6 +62,7 @@ es.WelcomeLabel2=Se instalará [name/ver] en este equipo.%n%nBusca archivos y ca
 Name: "inicio"; Description: "Iniciar FlashFind con Windows (queda junto al reloj, sin ventana)"
 Name: "menu"; Description: "Buscar con FlashFind desde el clic derecho del Explorador"
 Name: "escritorio"; Description: "Crear un acceso en el escritorio"; Flags: unchecked
+Name: "terminal"; Description: "Usar «flashfind» desde cualquier terminal (lo agrega al PATH)"
 
 [Files]
 Source: "{#Raiz}\target\release\flashfind-ventana.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -137,6 +140,56 @@ Type: files; Name: "{localappdata}\FlashFind\encargo.txt"
 [Code]
 const
   ARRANQUE = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ENTORNO = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+
+{ El PATH del equipo, con «;» al principio y al final para comparar entradas enteras. }
+function PathConPuntos(var Path: String): Boolean;
+begin
+  Result := RegQueryStringValue(HKLM, ENTORNO, 'Path', Path);
+  Path := ';' + Path + ';';
+end;
+
+{ La carpeta de FlashFind entra al PATH una sola vez, al final. }
+procedure AgregarAlPath;
+var
+  Path, Carpeta: String;
+begin
+  Carpeta := ExpandConstant('{app}');
+  if not PathConPuntos(Path) then
+    Exit;
+  if Pos(';' + Uppercase(Carpeta) + ';', Uppercase(Path)) > 0 then
+    Exit;
+  Path := Copy(Path, 2, Length(Path) - 2);
+  if (Path <> '') and (Path[Length(Path)] <> ';') then
+    Path := Path + ';';
+  RegWriteExpandStringValue(HKLM, ENTORNO, 'Path', Path + Carpeta);
+end;
+
+{ Quita la carpeta del PATH sin tocar las demás entradas. }
+procedure QuitarDelPath;
+var
+  Path, Carpeta: String;
+  Donde: Integer;
+begin
+  Carpeta := ExpandConstant('{app}');
+  if not PathConPuntos(Path) then
+    Exit;
+  Donde := Pos(';' + Uppercase(Carpeta) + ';', Uppercase(Path));
+  if Donde = 0 then
+    Exit;
+  Delete(Path, Donde, Length(Carpeta) + 1);
+  Path := Copy(Path, 2, Length(Path) - 2);
+  RegWriteExpandStringValue(HKLM, ENTORNO, 'Path', Path);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    if WizardIsTaskSelected('terminal') then
+      AgregarAlPath
+    else
+      QuitarDelPath;
+end;
 
 { El menú corto del clic derecho existe desde Windows 11 (compilación 22000). }
 function EsWindows11: Boolean;
@@ -180,6 +233,8 @@ end;
   prendido después desde el menú del icono. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then
+    QuitarDelPath;
   if CurUninstallStep = usPostUninstall then
     RegDeleteValue(HKCU, ARRANQUE, 'FlashFind');
 end;

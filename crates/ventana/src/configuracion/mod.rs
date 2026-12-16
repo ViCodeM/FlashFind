@@ -68,6 +68,10 @@ pub struct Configuracion {
     cuantas: Entity<InputState>,
     /// Lo escrito no es un número de 1 a 100.
     cuantas_mal: bool,
+    /// Para escribir el tamaño máximo de la vista previa, en MB.
+    tope: Entity<InputState>,
+    /// Lo escrito no es un tope válido.
+    tope_mal: bool,
     /// Qué indexa el servicio y lo que se va cambiando.
     indice: indice::SeccionIndice,
     tema: Tema,
@@ -99,9 +103,16 @@ impl Configuracion {
         window.focus(&foco, cx);
         let actuales = compartido.read(cx).ajustes.elegido().cuantas_recientes.to_string();
         let cuantas = cx.new(|cx| InputState::new(window, cx).placeholder("1–100").default_value(actuales));
+        let tope_actual = compartido.read(cx).ajustes.elegido().previa.tope_mb.to_string();
+        let tope = cx.new(|cx| InputState::new(window, cx).placeholder("MB").default_value(tope_actual));
         let avisos = vec![
             crate::sistema::recorte::vigilar(window, cx),
             cx.subscribe_in(&cuantas, window, |c, _, evento: &InputEvent, _, cx| c.al_cambiar_cuantas(evento, cx)),
+            cx.subscribe_in(&tope, window, |c, _, evento: &InputEvent, _, cx| {
+                if matches!(evento, InputEvent::Change) {
+                    c.escribir_tope(cx);
+                }
+            }),
             cx.observe_window_appearance(window, |c, window, cx| c.tema = tema::seguir(window, cx)),
             cx.observe(&compartido, |_, _, cx| cx.notify()),
             cx.subscribe(&compartido, |c, _, _: &IndiceAlDia, cx| c.indice_al_dia(cx)),
@@ -117,6 +128,8 @@ impl Configuracion {
             canal,
             cuantas,
             cuantas_mal: false,
+            tope,
+            tope_mal: false,
             indice: Default::default(),
             tema: tema::seguir(window, cx),
             foco,

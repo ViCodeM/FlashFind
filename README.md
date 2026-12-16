@@ -40,7 +40,7 @@ Desarrollado por **Ing. Víctor Maldonado**.
 | 🔄 **Siempre al día** | Un servicio de Windows vigila los cambios de cada unidad, también memorias USB y carpetas de red. |
 | 🪟 **Barra flotante** | `Ctrl+Shift+K` la abre en cualquier momento; queda junto al reloj sin estorbar. |
 | 🗂️ **Ventana completa** | Tabla con nombre, carpeta, tamaño y fecha; ordena por columna y filtra. `Ctrl+Alt+Shift+K` la abre maximizada. |
-| 👁️ **Vista previa** | Imágenes, código con colores para 591 lenguajes, Markdown con formato, PDF, Word, Excel y todo lo que Windows sabe mostrar. |
+| 👁️ **Vista previa** | Videos que se reproducen ahí mismo, GIF animados, imágenes, código con colores para 591 lenguajes, Markdown con formato, PDF, Word, Excel y todo lo que Windows sabe mostrar. |
 | 🎨 **Iconos de cada lenguaje** | Los mismos iconos de VS Code (Material Icon Theme) para Python, JavaScript, Rust, Java, Kotlin, PHP, COBOL, Vue, Flutter, PowerShell… |
 | 🖱️ **Clic derecho** | «Buscar aquí con FlashFind» en carpetas y, en un archivo: su carpeta, el mismo nombre, el mismo tipo o sus duplicados. En Windows 11 sale en el menú corto. |
 | 🔒 **Ligero y local** | Nada sale de tu equipo. Una sola copia del índice en memoria y las rutas se arman al vuelo. |
@@ -53,6 +53,7 @@ Desarrollado por **Ing. Víctor Maldonado**.
    - **Iniciar FlashFind con Windows**: queda junto al reloj, sin ventana.
    - **Buscar con FlashFind desde el clic derecho del Explorador**.
    - **Crear un acceso en el escritorio**.
+   - **Usar «flashfind» desde cualquier terminal**: agrega la carpeta al PATH (se quita al desinstalar).
 
 Se instala en `C:\Program Files\FlashFind`. Para quitarlo: *Configuración → Aplicaciones → FlashFind → Desinstalar*; se van también el servicio, el índice y el clic derecho.
 
@@ -98,13 +99,15 @@ Los botones **Aa** (mayúsculas) y **ab** (palabra completa) y el panel de **Fil
 
 En la ventana completa, el panel de la derecha muestra el archivo elegido:
 
+- **Videos** que se reproducen dentro del panel: MP4, MKV, AVI, MOV, WMV, WebM, MPG/MPEG, TS/M2TS, 3GP y los demás que Windows sabe leer, de cualquier tamaño (se van leyendo al reproducir). Reproducir y pausa, barra para saltar, tiempo, repetir y sonido. HEVC, AV1 y VP9 necesitan las extensiones de video gratuitas de Microsoft Store; un formato que Windows no lee muestra su miniatura.
+- **GIF animados** con todos sus cuadros.
 - **Imágenes** dibujadas directo.
 - **Código** con colores de sintaxis para 591 lenguajes, en tema claro u oscuro según la app.
 - **Markdown** con títulos, listas, tablas y bloques de código (o como código, si lo prefieres).
 - **PDF, Word, Excel, PowerPoint** y cualquier formato con visor de Windows.
 - **Detalles** plegables (tipo, tamaño, fecha, ubicación) y botones de acción abajo, como en el Explorador.
 
-El panel se abre y se cierra (`Alt+P`), cambia de ancho arrastrando su borde y recuerda cómo lo dejaste. Cerrado no gasta memoria. Todo se configura en **Configuración → Vista previa**: qué tipos mostrar, el tamaño máximo y si Markdown va con formato.
+El panel se abre y se cierra (`Alt+P`), cambia de ancho arrastrando su borde y recuerda cómo lo dejaste. Cerrado no gasta memoria. Todo se configura en **Configuración → Vista previa**: qué tipos mostrar, si el video arranca solo o se repite, si Markdown va con formato y el tamaño máximo de archivo (10 MB, 50 MB, 200 MB, 1 GB, sin límite o el que escribas en MB).
 
 ## Clic derecho del Explorador
 
@@ -120,11 +123,15 @@ En **Windows 11** aparece en el menú corto gracias a un pequeño paquete firmad
 `flashfind.exe` busca desde la terminal. Si el servicio está corriendo le pregunta a él (sin administrador y sin leer el disco); si no, indexa por su cuenta.
 
 ```powershell
-flashfind --buscar "ext:rs dentro:C:\Dev"     # busca una vez y sale
-flashfind C: D:                               # indexa esas unidades y abre la consola
-flashfind --fuente recorrido D:\Fotos         # sin MFT: recorre las carpetas
-flashfind --help                              # todas las opciones
+flashfind                                         # consola con colores (:ayuda para los comandos)
+flashfind -b "factura ext:pdf"                    # busca una vez y sale
+flashfind -b "tamaño:>1gb" -o tamano --desc -n 50 # los 50 más grandes
+flashfind -b "ext:rs" --rutas > lista.txt         # solo rutas, para otros programas
+flashfind C: D:                                   # indexa esas unidades aquí
+flashfind --help                                  # todas las opciones
 ```
+
+Los resultados salen numerados, con lo buscado resaltado y la ruta recortada al ancho de la terminal. En la consola: **Enter** trae la página siguiente, `:abrir 3` abre el resultado 3, `:carpeta 3` abre su carpeta, `:ruta 3` muestra la ruta completa, `:orden`, `:asc`/`:desc` y `:limite` cambian cómo se ve. Los colores se apagan solos al mandar la salida a un archivo, con `NO_COLOR` o con `--color nunca`.
 
 ## Cómo está hecho
 
