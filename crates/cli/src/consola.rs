@@ -1,7 +1,7 @@
 //! Buscar desde la terminal: una vez o en un bucle que lee consultas. No le
 //! importa si contesta el servicio o esta misma CLI.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -86,8 +86,18 @@ impl Sesion {
     }
 }
 
+/// Lo que se puede hacer con los resultados, por su número.
+const ACCIONES: &str = "  :abrir 3 abre el 3 · :carpeta 3 abre su carpeta · :ruta 3 da su ruta · Enter, más · :salir";
+
+/// Con `-b`. Desde una terminal (no pasada a otro programa) se queda
+/// esperando: Enter trae los que siguen y los comandos (`:abrir 3`…)
+/// funcionan con los números de la lista, hasta `:salir`.
 pub fn buscar_una_vez(buscador: &mut dyn Buscador, texto: &str, mut sesion: Sesion) -> ExitCode {
     match mostrar(buscador, texto, 0, &mut sesion) {
+        Ok(true) if !sesion.vistas.is_empty() && !sesion.solo_rutas && en_terminal() => {
+            anstream::println!("{}", pintar(ACCIONES, estilo::TENUE));
+            conversar(buscador, sesion)
+        }
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
@@ -98,8 +108,18 @@ pub fn buscar_una_vez(buscador: &mut dyn Buscador, texto: &str, mut sesion: Sesi
 }
 
 /// Cada búsqueda usa el índice vigente: lo creado o borrado ya aparece.
-pub fn modo_interactivo(buscador: &mut dyn Buscador, mut sesion: Sesion, entradas: u64) -> ExitCode {
+pub fn modo_interactivo(buscador: &mut dyn Buscador, sesion: Sesion, entradas: u64) -> ExitCode {
     bienvenida(entradas);
+    conversar(buscador, sesion)
+}
+
+/// Se lee y se escribe en la terminal, no en un archivo ni en otro programa.
+fn en_terminal() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+/// Pregunta, contesta y vuelve a preguntar hasta `:salir` (o Ctrl+Z / Ctrl+C).
+fn conversar(buscador: &mut dyn Buscador, mut sesion: Sesion) -> ExitCode {
     let entrada = io::stdin();
     loop {
         anstream::print!("{} ", pintar("flashfind ›", estilo::MARCA));
@@ -134,6 +154,7 @@ fn bienvenida(entradas: u64) {
             estilo::TENUE
         )
     );
+    anstream::println!("{}", pintar(ACCIONES, estilo::TENUE));
     anstream::println!();
 }
 

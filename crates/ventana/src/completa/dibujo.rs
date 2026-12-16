@@ -18,7 +18,7 @@ use crate::vista::filtros;
 use crate::vista::medidas::ALTO_FILA_TABLA;
 use crate::vista::tabla::{self, COLUMNAS};
 use crate::vista::tema::Tema;
-use crate::vista::{dialogo, menu, partes};
+use crate::vista::{dialogo, menu, partes, recientes};
 
 impl Render for Completa {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -148,7 +148,12 @@ impl Completa {
             return partes::mensaje(texto, color, ALTO_FILA_TABLA);
         }
         let Resultado::Filas { filas, .. } = busqueda.resultado() else {
-            return partes::mensaje("Escribe arriba lo que buscas.".into(), tema.tenue, ALTO_FILA_TABLA);
+            // Sin nada escrito ni filtros: las búsquedas recientes, como en la barra.
+            let recientes = self.compartido.read(cx).historial.busquedas().to_vec();
+            if recientes.is_empty() || busqueda.filtros.cuantos() > 0 {
+                return partes::mensaje("Escribe arriba lo que buscas.".into(), tema.tenue, ALTO_FILA_TABLA);
+            }
+            return recientes::dibujar(&recientes, None, &self.lista_recientes, tema, cx);
         };
         // Solo se dibujan las filas a la vista; al bajar se piden las siguientes.
         let lista = uniform_list(

@@ -29,7 +29,7 @@ use windows::Win32::System::JobObjects::{
 };
 use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
 
-use super::{Arranque, Lugar, Motor, hueco};
+use super::{Arranque, Grande, Lugar, Motor, hueco};
 
 /// Sin consola ni ventana propia: mpv solo dibuja dentro del hueco.
 const SIN_CONSOLA: u32 = 0x0800_0000;
@@ -59,36 +59,53 @@ struct Estado {
     fallo: bool,
 }
 
+/// Dónde se ve el video.
+#[derive(Debug, Clone, Copy)]
+enum Destino {
+    /// Dentro del hueco del panel, sin controles propios.
+    Hueco(HWND),
+    /// En su propia ventana a pantalla completa, con los controles de mpv,
+    /// desde ese segundo. Esc la cierra.
+    Grande { desde: f64, repetir: bool },
+}
+
 pub struct Mpv {
     proceso: Child,
-    hueco: HWND,
+    /// `None` a pantalla completa: ahí mpv tiene su propia ventana.
+    hueco: Option<HWND>,
+    ruta: PathBuf,
     ordenes: Sender<Value>,
     estado: Arc<Mutex<Estado>>,
 }
 
 impl Mpv {
     pub fn abrir(padre: HWND, lugar: Lugar, ruta: &Path, a: &Arranque) -> Option<Self> {
-        static CUENTA: AtomicU64 = AtomicU64::new(0);
-        let programa = programa()?;
+        programa()?;
         let hueco = hueco::crear(padre, lugar)?;
+        let mpv = Self::lanzar(Destino::Hueco(hueco), ruta, a);
+        if mpv.is_none() {
+            // SAFETY: la ventana es nuestra y nadie más la usa.
+            unsafe {
+                let _ = DestroyWindow(hueco);
+            }
+        }
+        mpv
+    }
+
+    fn lanzar(destino: Destino, ruta: &Path, a: &Arranque) -> Option<Self> {
+        static CUENTA: AtomicU64 = AtomicU64::new(0);
         let tuberia =
             format!(r"\\.\pipe\flashfind-mpv-{}-{}", std::process::id(), CUENTA.fetch_add(1, Ordering::Relaxed));
-        let proceso = Command::new(programa)
-            .args(opciones(hueco, &tuberia, a))
+        let proceso = Command::new(programa()?)
+            .args(opciones(destino, &tuberia, a))
             .arg("--")
             .arg(ruta)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(SIN_CONSOLA)
-            .spawn();
-        let Ok(proceso) = proceso else {
-            // SAFETY: la ventana es nuestra y nadie más la usa.
-            unsafe {
-                let _ = DestroyWindow(hueco);
-            }
-            return None;
-        };
+            .spawn()
+            .ok()?;
         atar_a_flashfind(&proceso);
         let estado = Arc::new(Mutex::new(Estado { pausado: !a.arrancar, ..Default::default() }));
         let (ordenes, recibidas) = channel();
@@ -98,7 +115,11 @@ impl Mpv {
         if hilo.is_err() {
             estado_de(&estado).fallo = true;
         }
-        Some(Self { proceso, hueco, ordenes, estado })
+        let hueco = match destino {
+            Destino::Hueco(h) => Some(h),
+            Destino::Grande { .. } => None,
+        };
+        Some(Self { proceso, hueco, ruta: ruta.to_path_buf(), ordenes, estado })
     }
 
     fn mandar(&self, orden: Value) {
@@ -112,11 +133,15 @@ impl Mpv {
 
 impl Motor for Mpv {
     fn mover(&self, lugar: Lugar) {
-        hueco::mover(self.hueco, lugar);
+        if let Some(h) = self.hueco {
+            hueco::mover(h, lugar);
+        }
     }
 
     fn mostrar(&self, visible: bool) {
-        hueco::mostrar(self.hueco, visible);
+        if let Some(h) = self.hueco {
+            hueco::mostrar(h, visible);
+        }
     }
 
     fn sonando(&self) -> bool {
@@ -175,6 +200,24 @@ impl Motor for Mpv {
     fn fallo(&self) -> bool {
         self.estado().fallo
     }
+
+    fn pantalla_completa(&self, a: &Arranque, repetir: bool) -> Option<Box<dyn Grande>> {
+        let desde = self.estado().posicion.unwrap_or(0.);
+        let grande = Self::lanzar(Destino::Grande { desde, repetir }, &self.ruta, a)?;
+        // Esc cierra la pantalla completa (sin esto, solo la achica).
+        grande.mandar(json!(["keybind", "ESC", "quit"]));
+        Some(Box::new(grande))
+    }
+}
+
+impl Grande for Mpv {
+    fn cerrado(&mut self) -> bool {
+        !matches!(self.proceso.try_wait(), Ok(None))
+    }
+
+    fn posicion(&self) -> Option<Duration> {
+        self.estado().posicion.and_then(a_duracion)
+    }
 }
 
 impl Drop for Mpv {
@@ -183,28 +226,24 @@ impl Drop for Mpv {
         // se cae con él y sus dos hilos terminan solos.
         let _ = self.proceso.kill();
         let _ = self.proceso.wait();
-        // SAFETY: la ventana es nuestra; la de mpv, adentro, ya se cerró.
-        unsafe {
-            let _ = DestroyWindow(self.hueco);
+        if let Some(h) = self.hueco {
+            // SAFETY: la ventana es nuestra; la de mpv, adentro, ya se cerró.
+            unsafe {
+                let _ = DestroyWindow(h);
+            }
         }
     }
 }
 
-/// Sin teclas, menús ni mensajes de mpv: los controles son los del panel.
-fn opciones(hueco: HWND, tuberia: &str, a: &Arranque) -> Vec<String> {
+/// En el panel, sin teclas, menús ni mensajes de mpv: los controles son
+/// los del panel. A pantalla completa, con los controles de mpv.
+fn opciones(destino: Destino, tuberia: &str, a: &Arranque) -> Vec<String> {
     let si_no = |v: bool| if v { "yes" } else { "no" };
     let mut lista: Vec<String> = [
         "--no-config",
         "--keep-open=always",
         "--idle=no",
         "--force-window=yes",
-        "--osc=no",
-        "--osd-level=0",
-        "--no-input-default-bindings",
-        "--input-vo-keyboard=no",
-        "--input-media-keys=no",
-        "--cursor-autohide=no",
-        "--focus-on=never",
         "--terminal=no",
         "--msg-level=all=no",
         "--ytdl=no",
@@ -215,8 +254,30 @@ fn opciones(hueco: HWND, tuberia: &str, a: &Arranque) -> Vec<String> {
     ]
     .map(String::from)
     .into();
+    match destino {
+        Destino::Hueco(hueco) => {
+            lista.extend(
+                [
+                    "--osc=no",
+                    "--osd-level=0",
+                    "--no-input-default-bindings",
+                    "--input-vo-keyboard=no",
+                    "--input-media-keys=no",
+                    "--cursor-autohide=no",
+                    "--focus-on=never",
+                ]
+                .map(String::from),
+            );
+            lista.push(format!("--wid={}", hueco.0 as isize));
+        }
+        Destino::Grande { desde, repetir } => lista.extend([
+            "--fs".into(),
+            "--title=${filename} - FlashFind".into(),
+            format!("--start={desde:.3}"),
+            format!("--loop-file={}", if repetir { "inf" } else { "no" }),
+        ]),
+    }
     lista.extend([
-        format!("--wid={}", hueco.0 as isize),
         format!("--input-ipc-server={tuberia}"),
         format!("--pause={}", si_no(!a.arrancar)),
         format!("--mute={}", si_no(a.mudo)),
@@ -393,9 +454,19 @@ mod pruebas {
     #[test]
     fn las_opciones_llevan_el_hueco_y_el_sonido() {
         let a = Arranque { arrancar: false, mudo: true, volumen: 40 };
-        let o = opciones(HWND(0x1234 as _), r"\\.\pipe\x", &a);
+        let o = opciones(Destino::Hueco(HWND(0x1234 as _)), r"\\.\pipe\x", &a);
         for esperado in ["--wid=4660", r"--input-ipc-server=\\.\pipe\x", "--pause=yes", "--mute=yes", "--volume=40"] {
             assert!(o.iter().any(|x| x == esperado), "falta {esperado}");
         }
+    }
+
+    #[test]
+    fn a_pantalla_completa_sigue_desde_donde_iba() {
+        let a = Arranque { arrancar: true, mudo: false, volumen: 80 };
+        let o = opciones(Destino::Grande { desde: 12.5, repetir: true }, r"\\.\pipe\y", &a);
+        for esperado in ["--fs", "--start=12.500", "--loop-file=inf", "--pause=no", "--volume=80"] {
+            assert!(o.iter().any(|x| x == esperado), "falta {esperado}");
+        }
+        assert!(!o.iter().any(|x| x.starts_with("--wid") || x == "--osc=no"));
     }
 }

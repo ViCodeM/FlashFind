@@ -26,7 +26,8 @@ gpui_kit::assets::icon_assets!(
         Copy,
         Volume2,
         VolumeX,
-        Repeat
+        Repeat,
+        Maximize
     ]
 );
 
@@ -82,6 +83,7 @@ mod pruebas {
             IconName::Volume2,
             IconName::VolumeX,
             IconName::Repeat,
+            IconName::Maximize,
         ] {
             let ruta = icono.path();
             assert!(Recursos.load(&ruta).unwrap().is_some(), "falta {ruta}");

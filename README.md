@@ -99,7 +99,7 @@ Los botones **Aa** (mayúsculas) y **ab** (palabra completa) y el panel de **Fil
 
 En la ventana completa, el panel de la derecha muestra el archivo elegido:
 
-- **Videos** que se reproducen dentro del panel, con su sonido: MP4, MKV, AVI, MOV, WMV, WebM, MPG/MPEG, TS/M2TS, 3GP, FLV, RMVB, VOB, HEVC, AV1, VP9 y casi cualquier otro, de cualquier tamaño (se van leyendo al reproducir). Reproducir y pausa, barra para saltar, tiempo, repetir, sonido y volumen (se recuerda para el siguiente video). Los reproduce [mpv](https://mpv.io), que va dentro del instalador y trae ffmpeg; si falta, FlashFind usa el motor de video de Windows, que abre menos formatos.
+- **Videos** que se reproducen dentro del panel, con su sonido: MP4, MKV, AVI, MOV, WMV, WebM, MPG/MPEG, TS/M2TS, 3GP, FLV, RMVB, VOB, HEVC, AV1, VP9 y casi cualquier otro, de cualquier tamaño (se van leyendo al reproducir). Reproducir y pausa, barra para saltar, tiempo, repetir, sonido, volumen (se recuerda para el siguiente video) y pantalla completa (sigue desde donde iba, con los controles de mpv; Esc vuelve al panel). Los reproduce [mpv](https://mpv.io), que va dentro del instalador y trae ffmpeg; si falta, FlashFind usa el motor de video de Windows, que abre menos formatos.
 - **GIF animados** con todos sus cuadros.
 - **Imágenes** dibujadas directo.
 - **Código** con colores de sintaxis para 591 lenguajes, en tema claro u oscuro según la app.
@@ -124,14 +124,14 @@ En **Windows 11** aparece en el menú corto gracias a un pequeño paquete firmad
 
 ```powershell
 flashfind                                         # consola con colores (:ayuda para los comandos)
-flashfind -b "factura ext:pdf"                    # busca una vez y sale
+flashfind -b "factura ext:pdf"                    # busca y deja abrir por número
 flashfind -b "tamaño:>1gb" -o tamano --desc -n 50 # los 50 más grandes
 flashfind -b "ext:rs" --rutas > lista.txt         # solo rutas, para otros programas
 flashfind C: D:                                   # indexa esas unidades aquí
 flashfind --help                                  # todas las opciones
 ```
 
-Los resultados salen numerados, con lo buscado resaltado y la ruta recortada al ancho de la terminal. En la consola: **Enter** trae la página siguiente, `:abrir 3` abre el resultado 3, `:carpeta 3` abre su carpeta, `:ruta 3` muestra la ruta completa, `:orden`, `:asc`/`:desc` y `:limite` cambian cómo se ve. Los colores se apagan solos al mandar la salida a un archivo, con `NO_COLOR` o con `--color nunca`.
+Los resultados salen numerados, con lo buscado resaltado y la ruta recortada al ancho de la terminal. En la consola, y también después de `-b` (se queda esperando hasta `:salir`; no si la salida va a un archivo u otro programa): **Enter** trae la página siguiente, `:abrir 3` abre el resultado 3, `:carpeta 3` abre su carpeta, `:ruta 3` muestra la ruta completa, `:orden`, `:asc`/`:desc` y `:limite` cambian cómo se ve. Los colores se apagan solos al mandar la salida a un archivo, con `NO_COLOR` o con `--color nunca`.
 
 ## Cómo está hecho
 
