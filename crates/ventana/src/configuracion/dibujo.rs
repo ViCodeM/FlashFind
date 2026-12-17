@@ -82,6 +82,7 @@ impl Configuracion {
         let tema = self.tema;
         let c = self.compartido.read(cx);
         let (inicio, apariencia) = (c.inicio, c.ajustes.elegido().apariencia);
+        let (modo, estado) = (c.ajustes.elegido().actualizar, c.actualizacion.clone());
         let (atajo, atajo_completa) = (c.atajo.clone(), c.atajo_completa.clone());
         let barra = self.cambio_de_atajo(Cual::Barra, atajo, cx);
         let completa = self.cambio_de_atajo(Cual::Completa, atajo_completa, cx);
@@ -89,6 +90,24 @@ impl Configuracion {
             pastilla(a.nombre(), a == apariencia, tema)
                 .on_click(cx.listener(move |c, _, _, cx| c.elegir_apariencia(a, cx)))
         });
+        let modos = crate::ajustes::Actualizar::TODAS.map(|m| {
+            pastilla(m.nombre(), m == modo, tema)
+                .on_click(cx.listener(move |c, _, _, cx| c.ajustar(|e| e.actualizar = m, cx)))
+        });
+        let boton = match &estado {
+            crate::compartido::actualizar::Estado::Hay(_) => {
+                Some(enlace("instalar-version", "Instalar", tema).on_click(
+                    cx.listener(|c, _, _, cx| c.compartido.update(cx, |co, cx| co.instalar_actualizacion(cx))),
+                ))
+            }
+            crate::compartido::actualizar::Estado::Buscando
+            | crate::compartido::actualizar::Estado::Descargando(_)
+            | crate::compartido::actualizar::Estado::Instalando(_) => None,
+            _ => Some(
+                enlace("buscar-version", "Buscar ahora", tema)
+                    .on_click(cx.listener(|c, _, _, cx| c.compartido.update(cx, |co, cx| co.buscar_actualizacion(cx)))),
+            ),
+        };
         tarjeta(tema)
             .child(fila(
                 "Atajo para abrir la barra",
@@ -109,6 +128,13 @@ impl Configuracion {
                 tema,
             ))
             .child(fila("Tema", "Claro, oscuro o el mismo que usa Windows.", grupo(temas), tema))
+            .child(fila(
+                "Actualizaciones",
+                "Se buscan al abrir y cada 12 horas. Windows pide permiso al instalar.",
+                grupo(modos),
+                tema,
+            ))
+            .child(fila("Versión", estado.texto(), div().children(boton), tema))
             .into_any_element()
     }
 
@@ -148,7 +174,15 @@ impl Configuracion {
             .on_click(cx.listener(|c, _, _, cx| c.alternar_historial(cx)));
         let apagar = interruptor("apagar-al-abrir", elegido.apagar_al_abrir, tema)
             .on_click(cx.listener(|c, _, _, cx| c.alternar_apagar_al_abrir(cx)));
+        let todo = interruptor("mostrar-todo", elegido.mostrar_todo, tema)
+            .on_click(cx.listener(|c, _, _, cx| c.alternar_mostrar_todo(cx)));
         tarjeta(tema)
+            .child(fila(
+                "Mostrar todos los archivos al abrir",
+                "La ventana completa empieza con la lista de todo y se filtra al escribir. Apagado, muestra las búsquedas recientes.",
+                todo,
+                tema,
+            ))
             .child(fila(
                 "Guardar búsquedas recientes",
                 "Se ven con la barra vacía. Al apagarlo se borran las guardadas.",

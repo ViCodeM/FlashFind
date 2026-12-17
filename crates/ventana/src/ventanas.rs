@@ -39,6 +39,7 @@ impl Ventanas {
     pub fn atender(&mut self, senal: Senal, cx: &mut AsyncApp) {
         match senal {
             Senal::Conexion(novedad) => self.compartido.update(cx, |c, cx| c.novedad(novedad, cx)),
+            Senal::Actualizacion(paso) => self.compartido.update(cx, |c, cx| c.paso_de_actualizacion(paso, cx)),
             Senal::Icono(clave, pixeles) => self.compartido.update(cx, |c, cx| c.icono_listo(clave, pixeles, cx)),
             Senal::Contestacion(Destino::Barra, numero, respuesta) => self.en_la_barra(cx, |b, window, cx| {
                 b.recibir(numero, respuesta, window);

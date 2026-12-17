@@ -25,7 +25,7 @@ impl Termino {
     }
 }
 
-const PREFIJO_REGEX: &str = "regex:";
+const PREFIJOS_REGEX: [&str; 2] = ["regex:", "rx:"];
 
 /// Parte el texto en términos y `|`, respetando comillas.
 pub(super) fn partir(texto: &str) -> Result<Vec<Token>, ErrorConsulta> {
@@ -38,7 +38,7 @@ pub(super) fn partir(texto: &str) -> Result<Vec<Token>, ErrorConsulta> {
             '"' => en_comillas = actual.comillas(en_comillas),
             c if en_comillas => actual.texto.push(c),
             c if c.is_whitespace() => cerrar(&mut tokens, &mut actual),
-            '|' if !actual.texto.to_ascii_lowercase().starts_with(PREFIJO_REGEX) => {
+            '|' if !es_regex(&actual.texto) => {
                 cerrar(&mut tokens, &mut actual);
                 tokens.push(Token::O);
             }
@@ -53,6 +53,11 @@ pub(super) fn partir(texto: &str) -> Result<Vec<Token>, ErrorConsulta> {
     }
     cerrar(&mut tokens, &mut actual);
     Ok(tokens)
+}
+
+fn es_regex(texto: &str) -> bool {
+    let bajo = texto.to_ascii_lowercase();
+    PREFIJOS_REGEX.iter().any(|p| bajo.starts_with(p))
 }
 
 fn cerrar(tokens: &mut Vec<Token>, actual: &mut Termino) {
@@ -86,6 +91,7 @@ mod pruebas {
     #[test]
     fn la_barra_dentro_de_regex_no_parte() {
         assert_eq!(partir("regex:a|b").unwrap(), vec![termino("regex:a|b")]);
+        assert_eq!(partir("rx:a|b").unwrap(), vec![termino("rx:a|b")]);
     }
 
     #[test]

@@ -53,6 +53,7 @@ use ventanas::Ventanas;
 use vista::medidas;
 
 fn main() -> ExitCode {
+    sistema::fallos::vigilar();
     let orden = Orden::de(std::env::args().skip(1));
     if orden == Orden::Salir {
         // Para el instalador: 0 si ya no queda ninguna abierta.

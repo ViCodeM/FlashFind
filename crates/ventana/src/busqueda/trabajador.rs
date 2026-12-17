@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use flashfind_protocolo::cliente::Consultas;
 use flashfind_protocolo::{Pregunta, Respuesta};
 
+use super::dentro::{self, Avance, Entorno, Hallado};
 use super::estado::Pedido;
 
 /// Quien contesta las preguntas (el servicio, o uno de prueba).
@@ -33,14 +34,21 @@ pub struct Trabajador {
     pedidos: Sender<Pedido>,
 }
 
+/// Lo que contesta el hilo a un pedido: la respuesta (o por qué no la hay)
+/// y, con `texto:`, cómo va la búsqueda dentro de los archivos.
+#[derive(Debug)]
+pub struct Contestacion {
+    pub respuesta: Result<Respuesta, String>,
+    pub avance: Option<Avance>,
+}
+
 impl Trabajador {
     /// `contestar` recibe el número del pedido y su respuesta (o por qué no la hay).
-    pub fn lanzar(
-        conectar: Conector,
-        contestar: impl Fn(u64, Result<Respuesta, String>) + Send + 'static,
-    ) -> io::Result<Self> {
+    pub fn lanzar(conectar: Conector, contestar: impl Fn(u64, Contestacion) + Send + 'static) -> io::Result<Self> {
         let (pedidos, recibidos) = mpsc::channel();
-        std::thread::Builder::new().name("consultas".into()).spawn(move || atender(&recibidos, conectar, contestar))?;
+        std::thread::Builder::new().name("consultas".into()).spawn(move || {
+            Atencion { recibidos, conectar, conexion: None, pendiente: None, guardado: None, contestar }.atender();
+        })?;
         Ok(Self { pedidos })
     }
 
@@ -50,11 +58,67 @@ impl Trabajador {
     }
 }
 
-fn atender(recibidos: &Receiver<Pedido>, mut conectar: Conector, contestar: impl Fn(u64, Result<Respuesta, String>)) {
-    let mut conexion: Option<Box<dyn Preguntador>> = None;
-    while let Some(pedido) = el_ultimo(recibidos) {
-        let respuesta = preguntar(&mut conexion, &mut conectar, &pedido.pregunta);
-        contestar(pedido.numero, respuesta);
+struct Atencion<C> {
+    recibidos: Receiver<Pedido>,
+    conectar: Conector,
+    conexion: Option<Box<dyn Preguntador>>,
+    /// Llegó mientras se buscaba dentro de los archivos: es el que sigue.
+    pendiente: Option<Pedido>,
+    /// Lo hallado con `texto:` la última vez.
+    guardado: Option<Hallado>,
+    contestar: C,
+}
+
+impl<C: Fn(u64, Contestacion)> Atencion<C> {
+    fn atender(mut self) {
+        while let Some(pedido) = self.siguiente() {
+            let separada = flashfind_dominio::separar_texto(&pedido.pregunta.texto);
+            match separada.texto {
+                Some(texto) => {
+                    let mut entorno = EnCurso { atencion: &mut self, numero: pedido.numero };
+                    let mut guardado = entorno.atencion.guardado.take();
+                    dentro::atender(&pedido.pregunta, &separada.resto, &texto, &mut guardado, &mut entorno);
+                    self.guardado = guardado;
+                }
+                None => {
+                    let respuesta = preguntar(&mut self.conexion, &mut self.conectar, &pedido.pregunta);
+                    (self.contestar)(pedido.numero, Contestacion { respuesta, avance: None });
+                }
+            }
+        }
+    }
+
+    /// El pedido que llegó mientras se buscaba o, si no, el más nuevo que espera.
+    fn siguiente(&mut self) -> Option<Pedido> {
+        match self.pendiente.take() {
+            Some(p) => Some(self.recibidos.try_iter().last().unwrap_or(p)),
+            None => el_ultimo(&self.recibidos),
+        }
+    }
+}
+
+/// Una búsqueda dentro de los archivos en curso, con su número de pedido.
+struct EnCurso<'a, C> {
+    atencion: &'a mut Atencion<C>,
+    numero: u64,
+}
+
+impl<C: Fn(u64, Contestacion)> Entorno for EnCurso<'_, C> {
+    fn preguntar(&mut self, pregunta: &Pregunta) -> Result<Respuesta, String> {
+        let a = &mut *self.atencion;
+        preguntar(&mut a.conexion, &mut a.conectar, pregunta)
+    }
+
+    fn otro_pedido(&mut self) -> bool {
+        let a = &mut *self.atencion;
+        if let Some(nuevo) = a.recibidos.try_iter().last() {
+            a.pendiente = Some(nuevo);
+        }
+        a.pendiente.is_some()
+    }
+
+    fn mostrar(&mut self, respuesta: Result<Respuesta, String>, avance: Avance) {
+        (self.atencion.contestar)(self.numero, Contestacion { respuesta, avance: Some(avance) });
     }
 }
 
@@ -164,6 +228,6 @@ mod pruebas {
         trabajador.pedir(pedido);
         let (n, r) = rx.recv().unwrap();
         assert_eq!(n, numero);
-        assert!(matches!(r, Ok(Respuesta::ConsultaInvalida(t)) if t == "abc"));
+        assert!(matches!(r.respuesta, Ok(Respuesta::ConsultaInvalida(t)) if t == "abc"));
     }
 }

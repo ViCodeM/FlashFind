@@ -64,6 +64,7 @@ pub(crate) mod pruebas {
                 entradas: 5,
                 actualizado: 1,
                 puede_cambiar: true,
+                red: Vec::new(),
             }
         }
         fn guardar(&self, ajustes: AjustesIndice) -> Result<(), String> {

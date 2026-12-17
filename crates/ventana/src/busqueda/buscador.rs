@@ -2,13 +2,13 @@
 //! prender opciones, ordenar, bajar por la lista pidiendo más y recibir.
 //! Cada ventana tiene el suyo, con su propio hilo de consultas.
 
-use flashfind_protocolo::{Orden, Respuesta};
+use flashfind_protocolo::Orden;
 use gpui_kit::{ScrollStrategy, UniformListScrollHandle};
 
 use super::estado::{Busqueda, Pedido};
 use super::filtros::Filtros;
 use super::resaltado;
-use super::trabajador::Trabajador;
+use super::trabajador::{Contestacion, Trabajador};
 
 pub struct Buscador {
     pub busqueda: Busqueda,
@@ -56,6 +56,11 @@ impl Buscador {
         }
     }
 
+    /// Sin nada escrito: todos los archivos o las recientes.
+    pub fn mostrar_todo(&mut self, todo: bool) {
+        self.pedir(|b| b.mostrar_todo(todo));
+    }
+
     /// El índice cambió: la misma búsqueda, al día.
     pub fn repetir(&mut self) {
         self.pedir(Busqueda::repetir);
@@ -67,8 +72,8 @@ impl Buscador {
     }
 
     /// `false` si era de un pedido viejo y se descartó.
-    pub fn recibir(&mut self, numero: u64, respuesta: Result<Respuesta, String>) -> bool {
-        self.busqueda.recibir(numero, respuesta)
+    pub fn recibir(&mut self, numero: u64, c: Contestacion) -> bool {
+        self.busqueda.recibir_con_avance(numero, c.respuesta, c.avance)
     }
 
     /// Mueve la selección `pasos` filas y deja la elegida a la vista.

@@ -170,3 +170,19 @@ fn repetir_trae_otra_vez_todo_lo_cargado() {
     b.recibir(mas.numero, muchas(100, 100, 900));
     assert_eq!(b.repetir().unwrap().pregunta.cuantos, 200);
 }
+
+#[test]
+fn con_mostrar_todo_la_caja_vacia_pide_todo_por_nombre() {
+    let mut b = Busqueda::default();
+    let p = b.mostrar_todo(true).expect("sin texto, pide todo");
+    assert_eq!(p.pregunta.texto, "");
+    assert_eq!(p.pregunta.orden, Orden::Nombre);
+    assert!(b.recibir(p.numero, pagina(&["a.txt", "b.txt"])));
+    assert_eq!(b.cargadas(), 2);
+    let p = b.escribir("b").unwrap();
+    assert_eq!(p.pregunta.orden, Orden::Relevancia, "al escribir, lo más parecido arriba");
+    assert!(b.escribir("").is_some(), "al borrar vuelve a todo");
+    assert!(b.mostrar_todo(true).is_none(), "igual que antes: nada que pedir");
+    assert!(b.mostrar_todo(false).is_none(), "apagado no hay nada que preguntar");
+    assert_eq!(b.resultado(), &Resultado::Vacio, "apagado, la caja vacía muestra las recientes");
+}

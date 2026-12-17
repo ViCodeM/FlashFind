@@ -52,6 +52,42 @@ impl Apariencia {
 
 impl gpui_kit::Global for Apariencia {}
 
+/// Qué hacer cuando sale una versión nueva.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Actualizar {
+    /// Se baja, se comprueba y se instala (Windows pide permiso una vez).
+    #[default]
+    Instalar,
+    /// Solo se avisa; se instala con un botón.
+    Avisar,
+    /// No se pregunta (sí con «Buscar ahora»).
+    Nunca,
+}
+
+impl Actualizar {
+    pub const TODAS: [Actualizar; 3] = [Actualizar::Instalar, Actualizar::Avisar, Actualizar::Nunca];
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Actualizar::Instalar => "Instalar solas",
+            Actualizar::Avisar => "Solo avisar",
+            Actualizar::Nunca => "No buscar",
+        }
+    }
+
+    fn clave(self) -> &'static str {
+        match self {
+            Actualizar::Instalar => "instalar",
+            Actualizar::Avisar => "avisar",
+            Actualizar::Nunca => "nunca",
+        }
+    }
+
+    fn de_clave(texto: &str) -> Option<Self> {
+        Self::TODAS.into_iter().find(|a| a.clave() == texto)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Elegido {
     pub apariencia: Apariencia,
@@ -60,6 +96,11 @@ pub struct Elegido {
     pub cuantas_recientes: usize,
     /// Al abrir la barra, «Aa», «ab» y los filtros vuelven a apagarse.
     pub apagar_al_abrir: bool,
+    /// La ventana completa, sin nada escrito, muestra todos los archivos
+    /// (en vez de las búsquedas recientes).
+    pub mostrar_todo: bool,
+    /// Qué hacer con las versiones nuevas.
+    pub actualizar: Actualizar,
     /// El panel de vista previa de la ventana completa.
     pub previa: AjustesPrevia,
 }
@@ -71,6 +112,8 @@ impl Default for Elegido {
             guardar_historial: true,
             cuantas_recientes: RECOMENDADAS,
             apagar_al_abrir: true,
+            mostrar_todo: false,
+            actualizar: Actualizar::Instalar,
             previa: AjustesPrevia::default(),
         }
     }
@@ -125,11 +168,13 @@ impl Ajustes {
 
 fn a_texto(e: &Elegido) -> String {
     format!(
-        "tema={}\nguardar_historial={}\ncuantas_recientes={}\napagar_al_abrir={}\n{}",
+        "tema={}\nguardar_historial={}\ncuantas_recientes={}\napagar_al_abrir={}\nmostrar_todo={}\nactualizar={}\n{}",
         e.apariencia.clave(),
         si_no(e.guardar_historial),
         e.cuantas_recientes,
         si_no(e.apagar_al_abrir),
+        si_no(e.mostrar_todo),
+        e.actualizar.clave(),
         e.previa.a_texto(),
     )
 }
@@ -143,6 +188,8 @@ fn desde_texto(texto: &str) -> Elegido {
             "guardar_historial" => e.guardar_historial = de_si_no(valor).unwrap_or(e.guardar_historial),
             "cuantas_recientes" => e.cuantas_recientes = cuantas_de(valor).unwrap_or(e.cuantas_recientes),
             "apagar_al_abrir" => e.apagar_al_abrir = de_si_no(valor).unwrap_or(e.apagar_al_abrir),
+            "actualizar" => e.actualizar = Actualizar::de_clave(valor).unwrap_or(e.actualizar),
+            "mostrar_todo" => e.mostrar_todo = de_si_no(valor).unwrap_or(e.mostrar_todo),
             otra => {
                 e.previa.leer(otra, valor);
             }
@@ -186,6 +233,8 @@ mod pruebas {
             guardar_historial: false,
             cuantas_recientes: 20,
             apagar_al_abrir: false,
+            mostrar_todo: true,
+            actualizar: Actualizar::Avisar,
             previa: AjustesPrevia { abierta: false, ancho: 400, ..Default::default() },
         };
         assert_eq!(desde_texto(&a_texto(&e)), e);

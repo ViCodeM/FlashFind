@@ -4,7 +4,7 @@
 //! hablan al reproductor por aquí.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::sistema::reproductor::{Arranque, Grande, Lugar, Reproductor};
 
@@ -26,7 +26,13 @@ pub struct HuecoDelVideo {
     pub repetir: bool,
     /// El mismo video abierto a pantalla completa; el del panel espera en pausa.
     grande: Option<Box<dyn Grande>>,
+    /// Cuándo se abrió: mientras carga se repinta, pero no para siempre.
+    abierto: Option<Instant>,
 }
+
+/// Lo más que se espera, repintando, a que un video diga cuánto dura. Uno
+/// de la red o muy pesado puede tardar varios segundos en abrir.
+const ESPERA_AL_CARGAR: Duration = Duration::from_secs(30);
 
 impl HuecoDelVideo {
     /// Lo abre la primera vez, lo mueve si el panel cambió de lugar y lo
@@ -38,6 +44,7 @@ impl HuecoDelVideo {
             let arranque = Arranque { arrancar: self.arrancar, mudo: self.mudo, volumen: self.volumen };
             self.reproductor = Reproductor::abrir(padre, lugar, ruta, &arranque);
             self.fallo = self.reproductor.is_none();
+            self.abierto = Some(Instant::now());
         } else if let Some(r) = &self.reproductor {
             if self.lugar != lugar {
                 r.mover(lugar);
@@ -61,6 +68,20 @@ impl HuecoDelVideo {
         self.reproductor = None;
         self.ruta = None;
         self.fallo = false;
+        self.abierto = None;
+    }
+
+    /// Lo vuelve a abrir desde cero (después de un fallo).
+    pub fn reintentar(&mut self) {
+        self.quitar();
+    }
+
+    /// Se abrió pero todavía no sabe cuánto dura: sigue cargando. Mientras,
+    /// la ventana se repinta para mostrarlo (o su fallo) en cuanto llegue.
+    pub fn cargando(&self) -> bool {
+        let Some(r) = &self.reproductor else { return false };
+        let a_tiempo = self.abierto.is_some_and(|a| a.elapsed() < ESPERA_AL_CARGAR);
+        a_tiempo && !r.fallo() && r.duracion().is_none()
     }
 
     /// No se pudo abrir, o se abrió pero no lo pudo leer.

@@ -51,6 +51,7 @@ impl Render for Completa {
             .when(self.filtros.abierto, |raiz| raiz.child(filtros::panel(self, window, cx)))
             .children(self.operaciones.menu.as_ref().map(|m| menu::dibujar(m, tema, cx)))
             .children(self.operaciones.dialogo.as_ref().map(|d| dialogo::dibujar(d, tema, cx)))
+            .children(self.dibujar_avisos(cx))
     }
 }
 
@@ -144,7 +145,7 @@ impl Completa {
     fn lista(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let tema = self.tema;
         let busqueda = &self.buscador.busqueda;
-        if let Some((texto, color)) = partes::aviso_de(busqueda, self.problema.as_ref(), tema) {
+        if let Some((texto, color)) = partes::aviso_de(busqueda, None, tema) {
             return partes::mensaje(texto, color, ALTO_FILA_TABLA);
         }
         let Resultado::Filas { filas, .. } = busqueda.resultado() else {

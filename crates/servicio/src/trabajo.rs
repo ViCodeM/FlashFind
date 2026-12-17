@@ -42,12 +42,15 @@ pub fn trabajar(ordenes: &Receiver<Orden>, registro: &Registro, listo: impl FnOn
     registro.copia().escuchar_problemas(repartidor.suscribir());
     avisos::escuchar(eventos, Arc::clone(&repartidor));
     repartidor.marcar_al_dia();
-    let servidor = abrir_tuberia(&indexador, repartidor, ArchivoAjustes::en(carpeta.clone()))?;
+    let carpetas_de_red = ajustes.leer().red;
+    let estados_de_red = en_red::EstadosDeRed::nuevos(&carpetas_de_red);
+    let servidor =
+        abrir_tuberia(&indexador, repartidor, ArchivoAjustes::en(carpeta.clone()), Arc::clone(&estados_de_red))?;
     // Sin esto el servicio sirve igual; solo no ve las USB que se conecten después.
     let unidades = en_vivo::seguir_unidades(&indexador, ArchivoAjustes::en(carpeta), registro)
         .inspect_err(|e| registro.anotar(e))
         .ok();
-    let red = en_red::seguir_carpetas(&indexador, ajustes.leer().red, registro);
+    let red = en_red::seguir_carpetas(&indexador, carpetas_de_red, estados_de_red, registro);
     registro.anotar(&format!("Listo: {} entradas, escuchando en {TUBERIA}", indexador.indice().len()));
     listo();
 
@@ -83,8 +86,13 @@ fn iniciar(ajustes: &ArchivoAjustes, archivo: Option<PathBuf>, registro: &Regist
     Indexador::iniciar(destinos, opciones)
 }
 
-fn abrir_tuberia(indexador: &Indexador, avisos: Arc<Repartidor>, ajustes: ArchivoAjustes) -> Result<Servidor, String> {
-    let sistema = DelEquipo { indexador: indexador.clone() };
+fn abrir_tuberia(
+    indexador: &Indexador,
+    avisos: Arc<Repartidor>,
+    ajustes: ArchivoAjustes,
+    red: Arc<en_red::EstadosDeRed>,
+) -> Result<Servidor, String> {
+    let sistema = DelEquipo { indexador: indexador.clone(), red };
     let administrador = DelServicio::nuevo(ajustes, Arc::clone(&avisos), Box::new(sistema));
     let partes = Partes { buscador: Box::new(indexador.clone()), avisos, administrador: Box::new(administrador) };
     Servidor::iniciar(TUBERIA, Arc::new(partes)).map_err(|e| format!("No se pudo abrir la tubería {TUBERIA}: {e}"))
@@ -106,6 +114,7 @@ fn guardar_al_parar(indexador: &Indexador, ajustes: &ArchivoAjustes, registro: &
 /// El equipo de verdad: sus unidades, el índice y el administrador de servicios.
 struct DelEquipo {
     indexador: Indexador,
+    red: Arc<en_red::EstadosDeRed>,
 }
 
 impl Sistema for DelEquipo {
@@ -115,6 +124,10 @@ impl Sistema for DelEquipo {
 
     fn entradas(&self) -> u64 {
         self.indexador.indice().len() as u64
+    }
+
+    fn red(&self) -> Vec<flashfind_protocolo::CarpetaRed> {
+        self.red.ver()
     }
 
     /// Lanza `flashfind-servicio reiniciar` aparte: detiene este proceso y lo

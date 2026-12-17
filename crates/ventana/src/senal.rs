@@ -2,7 +2,6 @@
 //! ventanas. Todo pasa por un solo canal que se atiende en el hilo de la pantalla: nada
 //! se consulta cada tantos segundos, cada cosa avisa cuando ocurre.
 
-use flashfind_protocolo::Respuesta;
 use futures::channel::mpsc::UnboundedSender;
 
 use crate::busqueda::filtros::Filtros;
@@ -34,9 +33,11 @@ pub enum Senal {
     VerTodos(Option<(String, Filtros)>),
     /// El atajo de la ventana completa: abrirla (o traerla) maximizada.
     CompletaMaximizada,
-    Contestacion(Destino, u64, Result<Respuesta, String>),
+    Contestacion(Destino, u64, crate::busqueda::trabajador::Contestacion),
     Conexion(Novedad),
     Icono(Clave, Option<Pixeles>),
+    /// Un paso de la versión nueva (se buscó, se bajó, se abrió el instalador).
+    Actualizacion(crate::compartido::actualizar::Paso),
     /// Lo que se sacó para la vista previa de la ventana completa.
     Previa(u64, crate::vista_previa::Contenido),
 }

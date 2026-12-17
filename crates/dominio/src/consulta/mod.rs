@@ -13,10 +13,12 @@
 //!   inglés: `size:`, `dm:`, `path:`, `folder:`, `file:`, `in:`).
 
 mod lector;
+mod texto;
 mod tokens;
 mod valores;
 
 pub use lector::leer_consulta;
+pub use texto::{Separada, separar_texto};
 
 /// Consulta ya entendida. Sin expresión significa «todo».
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

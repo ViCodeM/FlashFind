@@ -55,23 +55,23 @@ fn funcion(termino: &Termino, ctx: ContextoTiempo) -> Result<Option<Expresion>, 
     let condicion = |c| Expresion::Condicion(c);
 
     let expresion = match nombre.as_str() {
-        "ext" => {
+        "ext" | "ex" => {
             let extensiones = extensiones(valor);
             if extensiones.is_empty() {
                 return Err(sin_valor());
             }
             condicion(Condicion::Extension(extensiones))
         }
-        "tamano" | "tamaño" | "size" => condicion(Condicion::Tamano(leer_tamano(valor)?)),
-        "fecha" | "dm" | "date" => condicion(Condicion::Fecha(leer_fecha(valor, ctx)?)),
-        "ruta" | "path" if valor.is_empty() => return Err(sin_valor()),
-        "ruta" | "path" => texto(valor, false, true),
-        "regex" if valor.is_empty() => return Err(sin_valor()),
-        "regex" => condicion(Condicion::Regex { patron: valor.to_string() }),
-        "dentro" | "in" if valor.is_empty() => return Err(sin_valor()),
-        "dentro" | "in" => condicion(Condicion::Dentro(valor.to_string())),
-        "carpeta" | "folder" => de_tipo(TipoEntrada::Carpeta, valor),
-        "archivo" | "file" => de_tipo(TipoEntrada::Archivo, valor),
+        "tamano" | "tamaño" | "size" | "tm" => condicion(Condicion::Tamano(leer_tamano(valor)?)),
+        "fecha" | "dm" | "date" | "fc" => condicion(Condicion::Fecha(leer_fecha(valor, ctx)?)),
+        "ruta" | "path" | "rt" if valor.is_empty() => return Err(sin_valor()),
+        "ruta" | "path" | "rt" => texto(valor, false, true),
+        "regex" | "rx" if valor.is_empty() => return Err(sin_valor()),
+        "regex" | "rx" => condicion(Condicion::Regex { patron: valor.to_string() }),
+        "dentro" | "in" | "dt" if valor.is_empty() => return Err(sin_valor()),
+        "dentro" | "in" | "dt" => condicion(Condicion::Dentro(valor.to_string())),
+        "carpeta" | "folder" | "cp" => de_tipo(TipoEntrada::Carpeta, valor),
+        "archivo" | "file" | "ar" => de_tipo(TipoEntrada::Archivo, valor),
         _ => return Ok(None),
     };
     Ok(Some(expresion))
@@ -109,6 +109,27 @@ mod pruebas {
 
     fn txt(aguja: &str) -> Expresion {
         Expresion::Condicion(Condicion::Texto { aguja: aguja.into(), ambito: Ambito::Nombre })
+    }
+
+    #[test]
+    fn cada_comando_tiene_su_abreviatura() {
+        for (largo, corto) in [
+            ("ext:pdf", "ex:pdf"),
+            ("tamano:>1mb", "tm:>1mb"),
+            ("fecha:hoy", "fc:hoy"),
+            ("ruta:dev", "rt:dev"),
+            ("regex:^a", "rx:^a"),
+            (r"dentro:C:\x", r"dt:C:\x"),
+            ("carpeta:", "cp:"),
+            ("archivo:", "ar:"),
+        ] {
+            assert_eq!(leer(largo), leer(corto), "{corto}");
+        }
+        // Una letra sola sigue siendo una unidad, no un comando.
+        assert_eq!(
+            leer(r"C:\Dev"),
+            Some(Expresion::Condicion(Condicion::Texto { aguja: r"C:\Dev".into(), ambito: Ambito::Ruta }))
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ members = [
     "crates/indexador",
     "crates/plataforma",
     "crates/protocolo",
+    "crates/dentro",
     "crates/servicio",
     "crates/cli",
     "crates/recursos",
@@ -18,7 +19,7 @@ members = [
 exclude = ["herramientas"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 authors = ["Ing. Víctor Maldonado"]
 license = "Propietaria"
@@ -31,6 +32,7 @@ flashfind-fuente-ntfs = { path = "crates/fuente-ntfs" }
 flashfind-indexador = { path = "crates/indexador" }
 flashfind-plataforma = { path = "crates/plataforma" }
 flashfind-protocolo = { path = "crates/protocolo" }
+flashfind-dentro = { path = "crates/dentro" }
 flashfind-recursos = { path = "crates/recursos" }
 rayon = "1"
 regex = "1"
@@ -42,7 +44,9 @@ windows-sys = "0.61"
 [profile.release]
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# Un fallo en un trabajo de fondo (vista previa, una acción) se atrapa y se
+# avisa en lugar de cerrar el programa (ver `sistema::fallos::atrapar`).
+panic = "unwind"
 strip = true
 
 # En desarrollo, los decodificadores de imagen optimizados: sin esto un GIF

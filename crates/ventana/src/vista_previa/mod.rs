@@ -5,6 +5,7 @@
 //! `completa::previa`.
 
 pub mod ajustes;
+mod audio;
 mod colores;
 mod contenido;
 pub mod video;
@@ -40,6 +41,21 @@ pub enum Mostrado {
     Visor,
     /// El reproductor de video, también se abre al dibujar.
     Video,
+    /// Un audio: el mismo reproductor, con la portada y las etiquetas encima.
+    Audio(Rc<Cancion>),
+}
+
+/// Lo que se muestra de un audio mientras suena.
+pub struct Cancion {
+    pub portada: Option<Arc<RenderImage>>,
+    /// El título de sus etiquetas o, si no trae, el nombre del archivo.
+    pub titulo: SharedString,
+    /// Artista · Álbum · Año.
+    pub quien: SharedString,
+    /// Género · Pista.
+    pub extra: SharedString,
+    /// kbps · kHz · canales.
+    pub calidad: SharedString,
 }
 
 /// El visor abierto y dónde está. Lo comparten el estado y el dibujo, que es
@@ -127,7 +143,9 @@ impl VistaPrevia {
                     ajustes: &e.ajustes,
                     oscuro: e.oscuro,
                 };
-                listo(e.numero, contenido::sacar(&pedido, &herramientas));
+                // Un archivo raro que haga fallar al lector no cierra la ventana.
+                let sacado = crate::sistema::fallos::atrapar(|| contenido::sacar(&pedido, &herramientas));
+                listo(e.numero, sacado.unwrap_or(Contenido::Nada("No se pudo mostrar este archivo.")));
             }
         });
         Self {
@@ -168,7 +186,7 @@ impl VistaPrevia {
         self.hueco.borrow_mut().quitar();
         let mut video = self.video.borrow_mut();
         video.quitar();
-        video.arrancar = ajustes.video_solo;
+        video.arrancar = if contenido::es_audio(&ruta) { ajustes.audio_solo } else { ajustes.video_solo };
         video.volumen = ajustes.video_volumen;
         drop(video);
         self.nuevo_pedido();
@@ -205,10 +223,26 @@ impl VistaPrevia {
                 self.vigilar_video();
                 Mostrado::Video
             }
+            Contenido::Audio(e) => {
+                self.vigilar_video();
+                Mostrado::Audio(Rc::new(self.cancion(*e)))
+            }
             Contenido::Nada(motivo) => Mostrado::Nada(motivo),
         };
         self.cambiar(mostrado);
         true
+    }
+
+    /// Las etiquetas del audio, listas para dibujar.
+    fn cancion(&self, mut e: audio::Etiquetas) -> Cancion {
+        let nombre = self.actual.as_ref().and_then(|(r, ..)| r.file_stem()).map(|n| n.to_string_lossy().into_owned());
+        Cancion {
+            portada: e.portada.take().and_then(crate::sistema::iconos::a_imagen),
+            titulo: e.titulo.take().or(nombre).unwrap_or_default().into(),
+            quien: e.quien().into(),
+            extra: e.extra().into(),
+            calidad: e.calidad().into(),
+        }
     }
 
     /// Lo que estaba pidiendo el hilo ya no vale: lo deja a medias.
@@ -219,8 +253,10 @@ impl VistaPrevia {
 
     /// Cambia lo que se ve; la imagen que se deja de ver queda para soltarla.
     fn cambiar(&mut self, nuevo: Mostrado) {
-        if let Mostrado::Imagen(vieja) = std::mem::replace(&mut self.mostrado, nuevo) {
-            self.por_soltar.push(vieja);
+        match std::mem::replace(&mut self.mostrado, nuevo) {
+            Mostrado::Imagen(vieja) => self.por_soltar.push(vieja),
+            Mostrado::Audio(c) => self.por_soltar.extend(c.portada.clone()),
+            _ => {}
         }
     }
 

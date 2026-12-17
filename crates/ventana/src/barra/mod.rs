@@ -6,7 +6,6 @@ mod estirar;
 mod rasgos;
 mod recientes;
 
-use flashfind_protocolo::Respuesta;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{AppContext, Context, Entity, KeyDownEvent, Subscription, Window};
 
@@ -163,7 +162,7 @@ impl Barra {
         self.nativa.is_some_and(Nativa::visible)
     }
 
-    pub fn recibir(&mut self, numero: u64, respuesta: Result<Respuesta, String>, window: &mut Window) {
+    pub fn recibir(&mut self, numero: u64, respuesta: crate::busqueda::trabajador::Contestacion, window: &mut Window) {
         if self.buscador.recibir(numero, respuesta) {
             self.ajustar_alto(window);
         }

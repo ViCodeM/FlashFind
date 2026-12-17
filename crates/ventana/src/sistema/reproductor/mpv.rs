@@ -27,14 +27,14 @@ use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
-use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
 
 use super::{Arranque, Grande, Lugar, Motor, hueco};
 
 /// Sin consola ni ventana propia: mpv solo dibuja dentro del hueco.
 const SIN_CONSOLA: u32 = 0x0800_0000;
-/// Lo más que se espera a que mpv abra su tubería.
-const ESPERA_TUBERIA: Duration = Duration::from_secs(5);
+/// Lo más que se espera a que mpv abra su tubería. Holgado: la primera
+/// vez Windows puede revisar mpv.exe (130 MB) antes de dejarlo arrancar.
+const ESPERA_TUBERIA: Duration = Duration::from_secs(20);
 
 /// `mpv\mpv.exe` junto al programa, si está.
 pub fn programa() -> Option<&'static Path> {
@@ -84,10 +84,7 @@ impl Mpv {
         let hueco = hueco::crear(padre, lugar)?;
         let mpv = Self::lanzar(Destino::Hueco(hueco), ruta, a);
         if mpv.is_none() {
-            // SAFETY: la ventana es nuestra y nadie más la usa.
-            unsafe {
-                let _ = DestroyWindow(hueco);
-            }
+            hueco::cerrar(hueco);
         }
         mpv
     }
@@ -221,18 +218,52 @@ impl Grande for Mpv {
 }
 
 impl Drop for Mpv {
+    /// Se cierra de una vez: no guarda nada (`--no-config`). La tubería se
+    /// cae con él y sus dos hilos terminan solos. Con un video de la red,
+    /// mpv puede tardar en irse (Windows cancela lo que estaba leyendo):
+    /// se espera en otro hilo para no trabar la ventana, y el hueco se
+    /// cierra cuando mpv ya no está adentro.
     fn drop(&mut self) {
-        // Se cierra de una vez: no guarda nada (`--no-config`). La tubería
-        // se cae con él y sus dos hilos terminan solos.
         let _ = self.proceso.kill();
-        let _ = self.proceso.wait();
-        if let Some(h) = self.hueco {
-            // SAFETY: la ventana es nuestra; la de mpv, adentro, ya se cerró.
-            unsafe {
-                let _ = DestroyWindow(h);
-            }
+        let Some(hueco) = self.hueco else {
+            let _ = self.proceso.wait();
+            return;
+        };
+        hueco::mostrar(hueco, false);
+        let Some(proceso) = clonar(&self.proceso) else {
+            let _ = self.proceso.wait();
+            hueco::cerrar(hueco);
+            return;
+        };
+        let crudo = hueco.0 as isize;
+        let espera = thread::Builder::new().name("mpv-cierre".into()).spawn(move || {
+            proceso.esperar();
+            hueco::cerrar_desde_otro_hilo(HWND(crudo as _));
+        });
+        if espera.is_err() {
+            let _ = self.proceso.wait();
+            hueco::cerrar(hueco);
         }
     }
+}
+
+/// Un identificador del proceso para esperarlo desde otro hilo.
+struct Esperable(std::os::windows::io::OwnedHandle);
+
+impl Esperable {
+    fn esperar(&self) {
+        use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+        // SAFETY: el identificador es nuestro (duplicado) y vive lo que dure `self`.
+        unsafe {
+            WaitForSingleObject(HANDLE(self.0.as_raw_handle()), INFINITE);
+        }
+    }
+}
+
+fn clonar(proceso: &Child) -> Option<Esperable> {
+    use std::os::windows::io::{AsHandle, BorrowedHandle};
+    let prestado: BorrowedHandle<'_> = proceso.as_handle();
+    prestado.try_clone_to_owned().ok().map(Esperable)
 }
 
 /// En el panel, sin teclas, menús ni mensajes de mpv: los controles son
@@ -248,7 +279,8 @@ fn opciones(destino: Destino, tuberia: &str, a: &Arranque) -> Vec<String> {
         "--msg-level=all=no",
         "--ytdl=no",
         "--load-scripts=no",
-        "--audio-display=no",
+        // De un audio se ve su portada, si la trae.
+        "--audio-display=embedded-first",
         "--hwdec=auto-safe",
         "--volume-max=100",
     ]

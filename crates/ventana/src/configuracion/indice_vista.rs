@@ -7,7 +7,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 
-use flashfind_protocolo::{EstadoIndice, PedidoIndice};
+use flashfind_protocolo::{EstadoIndice, EstadoRed, PedidoIndice};
 
 use super::Configuracion;
 use super::dibujo::{enlace, fila, grupo, pastilla, tarjeta};
@@ -190,8 +190,32 @@ impl Configuracion {
             .border_b_1()
             .border_color(tema.separador)
             .text_size(px(13.))
-            .child(div().flex_1().min_w_0().truncate().child(ruta.to_string()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().child(ruta.to_string()))
+                    .when_some(self.como_le_fue(lista, ruta), |d, linea| d.child(linea)),
+            )
             .when(puede, |d| d.child(quitar))
+    }
+
+    /// Bajo cada carpeta de red: si se leyó o por qué no. Una recién
+    /// agregada (aún sin guardar) no dice nada: el servicio no la conoce.
+    fn como_le_fue(&self, lista: Lista, ruta: &str) -> Option<Div> {
+        let tema = self.tema;
+        if lista != Lista::Red {
+            return None;
+        }
+        let estado = &self.indice.estado()?.red.iter().find(|c| c.ruta == ruta)?.estado;
+        let (texto, color) = match estado {
+            EstadoRed::Esperando => ("Se lee cuando entres a Windows.".to_string(), tema.tenue),
+            EstadoRed::Leida(n) => (format!("Leída: {} entradas", formato::miles(*n)), tema.tenue),
+            EstadoRed::NoSePudo(motivo) => (format!("No se pudo leer. {motivo}"), tema.error),
+        };
+        Some(div().text_size(px(12.)).text_color(color).child(texto))
     }
 
     fn guardar_o_descartar(&self, cx: &mut Context<Self>) -> Div {

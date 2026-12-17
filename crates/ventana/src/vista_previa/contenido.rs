@@ -29,6 +29,12 @@ const VIDEOS: &[&str] = &[
     "mts", "m2ts", "m2t", "tts", "3gp", "3gpp", "3g2", "3gp2", "ogv", "flv", "f4v", "vob", "divx", "xvid", "dv", "mxf",
     "rm", "rmvb", "hevc", "h264", "h265", "264", "265", "avc", "y4m", "mjpg", "mjpeg", "amv", "nut",
 ];
+/// Los audios se tocan igual que un video (con mpv): se ve su portada si la
+/// trae, y los mismos controles.
+const AUDIOS: &[&str] = &[
+    "mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "aif", "alac", "ape", "wv", "mka", "ac3",
+    "dts", "amr", "m4b", "caf",
+];
 const TEXTOS: &[&str] = &[
     "txt",
     "md",
@@ -126,7 +132,7 @@ const TEXTOS: &[&str] = &[
 pub enum Clase {
     Imagen,
     Texto,
-    /// Se reproduce en el panel.
+    /// Se reproduce en el panel (video o audio).
     Video,
     /// Lo que se le pide a Windows: su visor o su miniatura.
     Documento,
@@ -139,7 +145,7 @@ impl Clase {
             Clase::Imagen
         } else if TEXTOS.contains(&extension.as_str()) {
             Clase::Texto
-        } else if VIDEOS.contains(&extension.as_str()) {
+        } else if VIDEOS.contains(&extension.as_str()) || AUDIOS.contains(&extension.as_str()) {
             Clase::Video
         } else {
             Clase::Documento
@@ -169,6 +175,8 @@ pub enum Contenido {
     Visor,
     /// Un video que Windows sabe reproducir: se reproduce en el panel.
     Video,
+    /// Un audio: se toca en el panel, con su portada y sus etiquetas.
+    Audio(Box<super::audio::Etiquetas>),
     /// No se muestra (apagado, muy grande, carpeta o no se pudo): solo los detalles.
     Nada(&'static str),
 }
@@ -212,7 +220,11 @@ pub fn sacar(p: &Pedido, h: &Herramientas) -> Contenido {
     }
     // Un video no se lee entero: se va leyendo al reproducir, sea del tamaño que sea.
     if clase == Clase::Video && ajustes.videos {
-        return if crate::sistema::reproductor::se_puede_abrir(ruta) { Contenido::Video } else { miniatura(ruta) };
+        return match crate::sistema::reproductor::se_puede_abrir(ruta) {
+            true if es_audio(ruta) => Contenido::Audio(Box::new(super::audio::leer(ruta))),
+            true => Contenido::Video,
+            false => miniatura(ruta),
+        };
     }
     if tamano > ajustes.tope_bytes() {
         return Contenido::Nada("Archivo más grande que el tope de la vista previa");
@@ -236,6 +248,11 @@ fn texto(p: &Pedido, h: &Herramientas) -> Contenido {
 
 fn extension(ruta: &Path) -> String {
     ruta.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Si es un audio (se toca igual que un video, pero se muestra su portada).
+pub fn es_audio(ruta: &Path) -> bool {
+    AUDIOS.contains(&extension(ruta).as_str())
 }
 
 fn miniatura(ruta: &Path) -> Contenido {
@@ -312,7 +329,10 @@ mod pruebas {
         assert_eq!(Clase::de(Path::new("informe.pdf")), Clase::Documento);
         assert_eq!(Clase::de(Path::new(r"D:\Peliculas\Viaje.MKV")), Clase::Video);
         assert_eq!(Clase::de(Path::new("clip.webm")), Clase::Video);
+        assert_eq!(Clase::de(Path::new(r"C:\Musica\Cancion.MP3")), Clase::Video, "los audios se tocan igual");
+        assert_eq!(Clase::de(Path::new("voz.opus")), Clase::Video);
         assert_eq!(Clase::de(Path::new("SIN_EXTENSION")), Clase::Documento);
+        assert!(es_audio(Path::new(r"C:\Musica\Cancion.MP3")) && !es_audio(Path::new("clip.mp4")));
     }
 
     fn pedir(ruta: &Path, es_carpeta: bool, tamano: u64, ajustes: &AjustesPrevia) -> Contenido {

@@ -20,6 +20,8 @@ pub enum Accion {
     Papelera,
 }
 
+const FALLO_INTERNO: &str = "No se pudo terminar por un error de FlashFind. El detalle quedó en fallos.txt.";
+
 /// El menú, en orden: qué hace, cómo se dice y su atajo.
 pub const MENU: [(Accion, &str, &str); 6] = [
     (Accion::Abrir, "Abrir", "Enter"),
@@ -49,6 +51,8 @@ pub enum Desenlace {
     Abierto,
     Aviso(String),
     Error(String),
+    /// Se está haciendo en otro hilo (ver `acciones::aparte`); cómo terminó llega después.
+    Aparte(futures::channel::oneshot::Receiver<Desenlace>),
 }
 
 #[derive(Default)]
@@ -64,7 +68,9 @@ impl Operaciones {
     pub fn hacer(&mut self, accion: Accion, ruta: PathBuf, window: &mut Window, cx: &mut App) -> Desenlace {
         self.menu = None;
         let hecho = match accion {
-            Accion::Abrir => acciones::abrir(&ruta).map(|()| Desenlace::Abierto),
+            Accion::Abrir => Ok(Desenlace::Aparte(acciones::aparte(move || {
+                acciones::abrir(&ruta).map_or_else(Desenlace::Error, |()| Desenlace::Abierto)
+            }))),
             Accion::Ubicacion => acciones::abrir_ubicacion(&ruta).map(|()| Desenlace::Abierto),
             Accion::CopiarRuta => {
                 cx.write_to_clipboard(ClipboardItem::new_string(ruta.to_string_lossy().into_owned()));
@@ -88,10 +94,12 @@ impl Operaciones {
     pub fn confirmar(&mut self, cx: &App) -> Desenlace {
         match self.dialogo.take() {
             Some(Dialogo::Renombrar { ruta, entrada, .. }) => self.renombrar(ruta, entrada, cx),
-            Some(Dialogo::Papelera { ruta }) => match acciones::a_la_papelera(&ruta) {
-                Ok(()) => Desenlace::Aviso(format!("«{}» se envió a la papelera", nombre_de(&ruta))),
-                Err(error) => Desenlace::Error(error),
-            },
+            Some(Dialogo::Papelera { ruta }) => {
+                Desenlace::Aparte(acciones::aparte(move || match acciones::a_la_papelera(&ruta) {
+                    Ok(()) => Desenlace::Aviso(format!("«{}» se envió a la papelera", nombre_de(&ruta))),
+                    Err(error) => Desenlace::Error(error),
+                }))
+            }
             None => Desenlace::Nada,
         }
     }
@@ -205,6 +213,14 @@ pub trait ConOperaciones: 'static + Sized {
             Desenlace::Abierto => self.al_abrir(window, cx),
             Desenlace::Aviso(texto) => self.mostrar_aviso(texto, window, cx),
             Desenlace::Error(error) => self.mostrar_problema(error),
+            Desenlace::Aparte(llegara) => {
+                cx.spawn_in(window, async move |vista, cx| {
+                    // Sin respuesta: la acción falló de golpe en su hilo.
+                    let desenlace = llegara.await.unwrap_or_else(|_| Desenlace::Error(FALLO_INTERNO.into()));
+                    let _ = vista.update_in(cx, |v, window, cx| v.despues(desenlace, window, cx));
+                })
+                .detach();
+            }
         }
         if self.operaciones().dialogo.is_none() {
             self.entrada().update(cx, |e, cx| e.focus(window, cx));
