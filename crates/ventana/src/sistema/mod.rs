@@ -2,9 +2,11 @@
 //! los archivos, abrir algo, el atajo global y el icono junto al reloj.
 
 pub mod acciones;
+pub mod actualizacion;
 pub mod atajo;
 pub mod bandeja;
 pub mod encargo;
+pub mod fallos;
 pub mod iconos;
 pub mod inicio;
 pub mod miniatura;

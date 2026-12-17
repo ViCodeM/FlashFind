@@ -77,6 +77,20 @@ pub fn atajo() -> Option<crate::combinacion::Combinacion> {
     std::env::var("FLASHFIND_PRUEBA_ATAJO").ok()?.parse().ok()
 }
 
+/// `FLASHFIND_PRUEBA_AVISOS`: la ventana completa abre con un aviso de cada
+/// tipo, para verlos en la captura (nunca toca el registro de fallos real).
+pub fn avisos() -> bool {
+    sin_foco() && std::env::var_os("FLASHFIND_PRUEBA_AVISOS").is_some()
+}
+
+pub fn poner_avisos(avisos: &mut crate::vista::avisos::Avisos) {
+    use crate::vista::avisos::{Accion, Clave, Tipo};
+    avisos.mostrar(Tipo::Exito, "Ruta copiada.", None);
+    avisos.mostrar(Tipo::Error, "No se pudo abrir informe.pdf: el archivo ya no existe.", None);
+    let copiar = Accion { verbo: "Copiar detalle".into(), clave: Clave::Copiar("detalle de prueba".into()) };
+    avisos.mostrar(Tipo::Error, "La última vez FlashFind se cerró por un error.", Some(copiar));
+}
+
 /// `FLASHFIND_PRUEBA_INDICE`: la sección «Índice» muestra un estado de
 /// ejemplo en lugar de preguntarle al servicio.
 pub fn indice() -> Option<flashfind_protocolo::EstadoIndice> {
@@ -86,13 +100,22 @@ pub fn indice() -> Option<flashfind_protocolo::EstadoIndice> {
     let ajustes = flashfind_protocolo::AjustesIndice {
         sin_unidades: vec!['E'],
         excluidas: vec![r"C:\Dev\node_modules".into(), r"D:\Juegos\Capturas".into()],
-        red: vec![r"\\10.10.10.30\Familiar".into()],
+        red: vec![r"\\10.10.10.30\Familiar".into(), r"\\10.10.10.30\Peliculas".into()],
     };
+    use flashfind_protocolo::{CarpetaRed, EstadoRed};
+    let red = vec![
+        CarpetaRed { ruta: r"\\10.10.10.30\Familiar".into(), estado: EstadoRed::Leida(48_210) },
+        CarpetaRed {
+            ruta: r"\\10.10.10.30\Peliculas".into(),
+            estado: EstadoRed::NoSePudo("El servidor no aceptó tu usuario o contraseña.".into()),
+        },
+    ];
     Some(flashfind_protocolo::EstadoIndice {
         unidades: vec!['C', 'D', 'E'],
         ajustes,
         entradas: 792_345,
         actualizado: chrono::Utc::now().timestamp(),
         puede_cambiar: true,
+        red,
     })
 }

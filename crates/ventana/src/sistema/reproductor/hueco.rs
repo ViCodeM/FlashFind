@@ -9,8 +9,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, BeginPaint, EndPaint, FillRect, GetStockObject, HBRUSH, PAINTSTRUCT};
 use windows::Win32::Media::MediaFoundation::IMFPMediaPlayer;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GW_CHILD, GWLP_USERDATA, GetWindow, GetWindowLongPtrW, MoveWindow, RegisterClassW,
-    SW_HIDE, SW_SHOWNA, ShowWindow, WINDOW_EX_STYLE, WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GW_CHILD, GWLP_USERDATA, GetWindow, GetWindowLongPtrW, MoveWindow,
+    PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNA, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
     WS_CLIPSIBLINGS, WS_VISIBLE,
 };
 use windows::core::{Interface, PCWSTR, w};
@@ -53,14 +54,34 @@ pub fn crear(padre: HWND, l: Lugar) -> Option<HWND> {
 }
 
 /// La mueve y estira también la ventana que tenga dentro (la de mpv).
+/// La de adentro es de otro programa: se le pide sin esperar respuesta
+/// (si mpv está ocupado abriendo un video pesado, la ventana no se traba).
 pub fn mover(hueco: HWND, l: Lugar) {
     // SAFETY: la ventana vive mientras su dueño la tenga; la de adentro,
     // si ya se cerró, no se encuentra.
     unsafe {
         let _ = MoveWindow(hueco, l.x, l.y, l.ancho, l.alto, true);
         if let Ok(adentro) = GetWindow(hueco, GW_CHILD) {
-            let _ = MoveWindow(adentro, 0, 0, l.ancho, l.alto, true);
+            let sin_esperar = SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(adentro, None, 0, 0, l.ancho, l.alto, sin_esperar);
         }
+    }
+}
+
+/// La cierra ya (desde el hilo de la ventana).
+pub fn cerrar(hueco: HWND) {
+    // SAFETY: la ventana es nuestra y nadie más la usa.
+    unsafe {
+        let _ = DestroyWindow(hueco);
+    }
+}
+
+/// Le pide que se cierre desde otro hilo: la cierra el hilo de la ventana
+/// al leer el aviso (una ventana solo la puede cerrar el hilo que la creó).
+pub fn cerrar_desde_otro_hilo(hueco: HWND) {
+    // SAFETY: si la ventana ya no existe, el aviso no llega a nadie.
+    unsafe {
+        let _ = PostMessageW(Some(hueco), WM_CLOSE, WPARAM(0), LPARAM(0));
     }
 }
 

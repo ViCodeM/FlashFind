@@ -27,7 +27,8 @@ gpui_kit::assets::icon_assets!(
         Volume2,
         VolumeX,
         Repeat,
-        Maximize
+        Maximize,
+        Music
     ]
 );
 
@@ -84,6 +85,10 @@ mod pruebas {
             IconName::VolumeX,
             IconName::Repeat,
             IconName::Maximize,
+            IconName::CircleCheck,
+            IconName::CircleAlert,
+            IconName::RefreshCw,
+            IconName::Music,
         ] {
             let ruta = icono.path();
             assert!(Recursos.load(&ruta).unwrap().is_some(), "falta {ruta}");

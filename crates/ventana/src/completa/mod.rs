@@ -4,6 +4,7 @@
 //! dibuja está en `dibujo`.
 
 mod acciones_previa;
+mod avisos;
 mod dibujo;
 mod lugar;
 mod previa;
@@ -11,7 +12,7 @@ mod recientes;
 
 use std::sync::Arc;
 
-use flashfind_protocolo::{Orden, Respuesta};
+use flashfind_protocolo::Orden;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext, Bounds, Context, Entity, KeyDownEvent, RenderImage, Subscription, TitlebarOptions, Window,
@@ -40,8 +41,10 @@ pub struct Completa {
     pub(crate) compartido: Entity<Compartido>,
     canal: Canal,
     pub(crate) tema: Tema,
-    /// Por qué falló lo último que se intentó (abrir, carpeta…).
-    pub(crate) problema: Option<String>,
+    /// Los avisos de la esquina: lo que falló (abrir, carpeta…) y el cierre anterior.
+    pub(crate) avisos: crate::vista::avisos::Avisos,
+    /// Ya hay un repintado pedido para quitar el próximo aviso.
+    reloj_avisos: bool,
     /// El menú de un resultado, los diálogos y el aviso del pie.
     pub(crate) operaciones: Operaciones,
     /// El panel de «Filtros».
@@ -95,7 +98,8 @@ impl Completa {
             compartido,
             canal,
             tema: tema::seguir(window, cx),
-            problema: None,
+            avisos: crate::vista::avisos::Avisos::default(),
+            reloj_avisos: false,
             operaciones: Operaciones::default(),
             filtros: PanelDeFiltros::default(),
             nativa: Nativa::de(window),
@@ -104,9 +108,15 @@ impl Completa {
             lugar: lugar::LugarCompleta::de(window.window_bounds()),
             _avisos: avisos,
         };
+        completa.buscador.mostrar_todo(completa.compartido.read(cx).ajustes.elegido().mostrar_todo);
         if crate::prueba::filtros() {
             completa.filtros =
                 PanelDeFiltros { abierto: true, unidades: crate::sistema::unidades::presentes(), ..Default::default() };
+        }
+        if crate::prueba::avisos() {
+            crate::prueba::poner_avisos(&mut completa.avisos);
+        } else {
+            completa.avisar_cierre_anterior();
         }
         completa
     }
@@ -128,6 +138,8 @@ impl Completa {
             cx.subscribe(compartido, |completa, _, _: &IndiceAlDia, _| completa.buscador.repetir()),
             cx.subscribe_in(compartido, window, |completa, _, _: &AjustesCambiados, window, cx| {
                 completa.tema = tema::seguir(window, cx);
+                let todo = completa.compartido.read(cx).ajustes.elegido().mostrar_todo;
+                completa.buscador.mostrar_todo(todo);
                 cx.notify();
             }),
         ]
@@ -187,7 +199,12 @@ impl Completa {
         self.entrada.update(cx, |entrada, cx| entrada.focus(window, cx));
     }
 
-    pub fn recibir(&mut self, numero: u64, respuesta: Result<Respuesta, String>, cx: &mut Context<Self>) {
+    pub fn recibir(
+        &mut self,
+        numero: u64,
+        respuesta: crate::busqueda::trabajador::Contestacion,
+        cx: &mut Context<Self>,
+    ) {
         if self.buscador.recibir(numero, respuesta) {
             cx.notify();
         }
@@ -252,7 +269,6 @@ impl Completa {
 
     pub(crate) fn al_escribir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let texto = self.entrada.read(cx).value().to_string();
-        self.problema = None;
         self.buscador.escribir(&texto);
         self.buscador.busqueda.cambiar_filas(self.filas_a_la_vista(window));
         cx.notify();
@@ -293,10 +309,6 @@ impl ConFiltros for Completa {
         let ancho = f32::from(window.viewport_size().width);
         gpui_kit::point(px(ancho - crate::vista::filtros::ANCHO_PANEL - 16.), px(62.))
     }
-
-    fn tras_filtros(&mut self, _: &mut Window, _: &mut Context<Self>) {
-        self.problema = None;
-    }
 }
 
 impl ConOperaciones for Completa {
@@ -320,7 +332,7 @@ impl ConOperaciones for Completa {
     }
 
     fn mostrar_problema(&mut self, problema: String) {
-        self.problema = Some(problema);
+        self.avisos.error(problema);
     }
 
     /// Lo que llevó a abrir algo queda en las búsquedas recientes.

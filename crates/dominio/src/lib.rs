@@ -6,8 +6,8 @@ pub mod entrada;
 pub mod fuente;
 
 pub use consulta::{
-    Ambito, Condicion, Consulta, ContextoTiempo, ErrorConsulta, Expresion, OpcionesBusqueda, Rango, TipoEntrada,
-    leer_consulta,
+    Ambito, Condicion, Consulta, ContextoTiempo, ErrorConsulta, Expresion, OpcionesBusqueda, Rango, Separada,
+    TipoEntrada, leer_consulta, separar_texto,
 };
 pub use entrada::EntradaNueva;
 pub use fuente::{Cambio, Corte, ErrorFuente, FuenteVolumen, VigilanteCambios};

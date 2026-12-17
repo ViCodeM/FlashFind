@@ -14,7 +14,7 @@ use crate::vista_previa::ajustes::{SIN_TOPE, TOPE_MAXIMO_MB, TOPES, tope_de};
 /// Cada interruptor de la sección: su id, título, explicación y qué cambia.
 type Interruptor = (&'static str, &'static str, &'static str, fn(&mut AjustesPrevia) -> &mut bool);
 
-const INTERRUPTORES: [Interruptor; 9] = [
+const INTERRUPTORES: [Interruptor; 10] = [
     ("previa-abierta", "Mostrar el panel", "A la derecha de la ventana completa. También con Alt+P.", |a| {
         &mut a.abierta
     }),
@@ -22,16 +22,22 @@ const INTERRUPTORES: [Interruptor; 9] = [
     ("previa-texto", "Texto y código", "El principio del archivo (txt, md, json, rs…).", |a| &mut a.texto),
     (
         "previa-videos",
-        "Videos",
-        "Se reproducen en el panel (mp4, mkv, mov, avi, webm…), de cualquier tamaño.",
+        "Videos y audios",
+        "Se reproducen en el panel (mp4, mkv, mov, mp3, flac, wav…), de cualquier tamaño.",
         |a| &mut a.videos,
     ),
-    ("previa-video-solo", "Reproducir al elegirlo", "Apagado, el video espera a que pulses reproducir.", |a| {
+    ("previa-video-solo", "Reproducir videos al elegirlo", "Apagado, el video espera a que pulses reproducir.", |a| {
         &mut a.video_solo
     }),
-    ("previa-video-repetir", "Repetir", "Al terminar, el video vuelve a empezar. También con su botón.", |a| {
-        &mut a.video_repetir
+    ("previa-audio-solo", "Reproducir audios al elegirlo", "Apagado, el audio espera a que pulses reproducir.", |a| {
+        &mut a.audio_solo
     }),
+    (
+        "previa-video-repetir",
+        "Repetir",
+        "Al terminar, el video o el audio vuelve a empezar. También con su botón.",
+        |a| &mut a.video_repetir,
+    ),
     ("previa-documentos", "Documentos y lo demás", "PDF, Office… con los visores y miniaturas de Windows.", |a| {
         &mut a.documentos
     }),

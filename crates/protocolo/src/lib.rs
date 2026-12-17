@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 pub use marco::{TOPE_DEL_CLIENTE, TOPE_DEL_SERVICIO, enviar, recibir};
 
 /// Cambia si cambia cualquier mensaje: un cliente de otra versión no se entiende.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 
 /// Nombre de la tubería del servicio en Windows.
 pub const TUBERIA: &str = r"\\.\pipe\FlashFind";
@@ -70,6 +70,25 @@ pub struct EstadoIndice {
     /// Si esta conexión puede cambiar los ajustes: solo quien está sentado
     /// frente al equipo (la sesión de la consola).
     pub puede_cambiar: bool,
+    /// Cómo quedó cada carpeta de red la última vez que se intentó leer.
+    pub red: Vec<CarpetaRed>,
+}
+
+/// Una carpeta de red y cómo le fue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarpetaRed {
+    pub ruta: String,
+    pub estado: EstadoRed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EstadoRed {
+    /// Aún no se intenta: se espera a que alguien entre al equipo.
+    Esperando,
+    /// Leída y vigilada, con cuántas entradas.
+    Leida(u64),
+    /// No se pudo, y por qué, en palabras para el usuario.
+    NoSePudo(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

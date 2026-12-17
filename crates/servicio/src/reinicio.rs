@@ -6,7 +6,7 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use flashfind_protocolo::{AjustesIndice, EstadoIndice};
+use flashfind_protocolo::{AjustesIndice, CarpetaRed, EstadoIndice};
 
 use crate::administracion::Administrador;
 use crate::ajustes::{ArchivoAjustes, validar};
@@ -19,6 +19,10 @@ pub trait Sistema: Send + Sync {
     fn entradas(&self) -> u64;
     /// Pide que el servicio se detenga y vuelva a arrancar (no espera).
     fn reiniciar(&self) -> io::Result<()>;
+    /// Cómo le fue a cada carpeta de red.
+    fn red(&self) -> Vec<CarpetaRed> {
+        Vec::new()
+    }
 }
 
 pub struct DelServicio {
@@ -54,6 +58,7 @@ impl Administrador for DelServicio {
             entradas: self.sistema.entradas(),
             actualizado: self.avisos.actualizado(),
             puede_cambiar: false,
+            red: self.sistema.red(),
         }
     }
 

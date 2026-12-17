@@ -3,6 +3,8 @@
 //! y la configuración. Cuando algo cambia avisa a todas (nada se consulta
 //! cada tantos segundos).
 
+pub mod actualizar;
+
 use std::sync::Arc;
 
 use chrono::Local;
@@ -27,6 +29,9 @@ pub struct Compartido {
     pub atajo: Option<Combinacion>,
     pub atajo_completa: Option<Combinacion>,
     pub inicio: bool,
+    /// Cómo va la versión nueva.
+    pub actualizacion: actualizar::Estado,
+    buscador: Option<actualizar::Buscador>,
     iconos: Iconos,
     canal: Canal,
 }
@@ -58,6 +63,9 @@ impl Compartido {
             atajo: None,
             atajo_completa: None,
             inicio: false,
+            actualizacion: actualizar::Estado::default(),
+            // En prueba no se pregunta a GitHub.
+            buscador: if crate::prueba::sin_foco() { None } else { actualizar::Buscador::lanzar(canal.clone()) },
             iconos,
             canal,
         };

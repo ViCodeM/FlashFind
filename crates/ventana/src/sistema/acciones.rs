@@ -3,6 +3,57 @@
 
 use std::path::Path;
 
+/// Hace `trabajo` en un hilo aparte, con COM listo, y avisa al terminar.
+///
+/// Abrir o mandar a la papelera le pide a Windows algo que, con archivos de
+/// la red, puede tardar; mientras espera, Windows atiende los mensajes de la
+/// ventana del hilo que llamó. Si ese hilo es el de la ventana, la ventana
+/// corre trabajo suyo a medio clic y se cae (pasó al abrir videos de una
+/// unidad de red). En otro hilo eso no puede pasar.
+pub fn aparte<T: Send + 'static>(
+    trabajo: impl FnOnce() -> T + Send + 'static,
+) -> futures::channel::oneshot::Receiver<T> {
+    let (avisar, aviso) = futures::channel::oneshot::channel();
+    let hilo = std::thread::Builder::new().name("accion".into()).spawn(move || {
+        let _com = Com::iniciar();
+        // Si falla de golpe, no se manda nada: quien espera lo da por fallido.
+        if let Some(hecho) = super::fallos::atrapar(trabajo) {
+            let _ = avisar.send(hecho);
+        }
+    });
+    if let Err(error) = hilo {
+        eprintln!("No se pudo abrir el hilo de la acción: {error}");
+    }
+    aviso
+}
+
+/// COM en este hilo mientras viva (ShellExecute lo pide).
+struct Com(bool);
+
+impl Com {
+    fn iniciar() -> Self {
+        #[cfg(windows)]
+        {
+            use ::windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
+            // SAFETY: se inicia una vez en este hilo y se cierra en `drop`.
+            let hecho = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+            Self(hecho.is_ok())
+        }
+        #[cfg(not(windows))]
+        Self(false)
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if self.0 {
+            // SAFETY: cierra el CoInitializeEx que salió bien en este hilo.
+            unsafe { ::windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
 /// Lo abre con su programa (como doble clic en el Explorador).
 pub fn abrir(ruta: &Path) -> Result<(), String> {
     #[cfg(windows)]

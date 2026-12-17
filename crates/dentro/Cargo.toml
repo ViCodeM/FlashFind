@@ -1,0 +1,14 @@
+[package]
+name = "flashfind-dentro"
+description = "Lee el texto de los archivos (texto, código, Office y PDF) para buscar dentro de ellos. Sin pantalla."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+pdf-extract = "0.12.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile.workspace = true

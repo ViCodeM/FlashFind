@@ -163,6 +163,7 @@ mod pruebas {
             entradas: 10,
             actualizado: 0,
             puede_cambiar: true,
+            red: Vec::new(),
         };
         seccion.recibido(Ok(RespuestaIndice::Estado(estado)));
         seccion

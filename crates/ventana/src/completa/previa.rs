@@ -203,8 +203,8 @@ impl Completa {
             self.previa.hueco.borrow_mut().quitar();
         }
         match (&self.previa.mostrado, tapado) {
-            (Mostrado::Video, true) => self.previa.video.borrow_mut().esconder(),
-            (Mostrado::Video, false) => {}
+            (Mostrado::Video | Mostrado::Audio(_), true) => self.previa.video.borrow_mut().esconder(),
+            (Mostrado::Video | Mostrado::Audio(_), false) => {}
             _ => self.previa.video.borrow_mut().quitar(),
         }
         match &self.previa.mostrado {
@@ -221,14 +221,28 @@ impl Completa {
             Mostrado::Markdown(texto) => markdown(caja, texto, tema),
             Mostrado::Visor if !tapado => caja.child(self.hueco_del_visor(cx)).into_any_element(),
             Mostrado::Visor => aviso(caja, "", tema),
-            Mostrado::Video if self.previa.video.borrow().fallo() => {
+            Mostrado::Video | Mostrado::Audio(_) if self.previa.video.borrow().fallo() => {
                 self.previa.video.borrow_mut().esconder();
-                aviso(caja, "No se pudo reproducir este video. Ábrelo con su reproductor.", tema)
+                self.fallo_del_video(caja, cx)
             }
             Mostrado::Video => {
                 let pantalla = div().flex_1().min_h_0().w_full().bg(gpui_kit::black());
                 let pantalla = if tapado { pantalla } else { pantalla.child(self.hueco_del_video()) };
                 caja.flex().flex_col().child(pantalla).child(self.controles_video(cx)).into_any_element()
+            }
+            Mostrado::Audio(cancion) => {
+                let cancion = cancion.clone();
+                let mut arriba = div().flex_1().min_h_0().w_full().relative().child(portada(&cancion, tema));
+                // El reproductor solo pone el sonido: su ventana queda de un punto, escondida.
+                if !tapado {
+                    arriba = arriba.child(div().absolute().top_0().left_0().size(px(1.)).child(self.hueco_del_video()));
+                }
+                caja.flex()
+                    .flex_col()
+                    .child(arriba)
+                    .child(etiquetas(&cancion, tema))
+                    .child(self.controles_video(cx))
+                    .into_any_element()
             }
             Mostrado::Cargando => aviso(caja, "Cargando…", tema),
             Mostrado::Nada(motivo) => aviso(caja, motivo, tema),
@@ -288,14 +302,15 @@ impl Completa {
     fn controles_video(&mut self, cx: &mut Context<Self>) -> Div {
         let tema = self.tema;
         let repetir = self.ajustes_previa(cx).video_repetir;
-        let (sonando, (posicion, total), mudo, volumen, creciendo, puede_crecer) = {
+        let (sonando, (posicion, total), mudo, volumen, creciendo, puede_crecer, cargando) = {
             let mut v = self.previa.video.borrow_mut();
             v.repetir = repetir;
             let creciendo = v.creciendo();
-            (v.sonando(), v.tiempo(), v.mudo, v.volumen, creciendo, v.puede_crecer())
+            (v.sonando(), v.tiempo(), v.mudo, v.volumen, creciendo, v.puede_crecer(), v.cargando())
         };
-        // A pantalla completa se mira de vez en cuando si ya se cerró.
-        if sonando || creciendo || self.previa.vigilando_video() {
+        // A pantalla completa se mira de vez en cuando si ya se cerró; y
+        // mientras carga, hasta que salga (o falle).
+        if sonando || creciendo || cargando || self.previa.vigilando_video() {
             self.pedir_reloj(cx);
         }
         let (icono, letrero) = if sonando { (Icono::Pause, "Pausa") } else { (Icono::Play, "Reproducir") };
@@ -344,6 +359,42 @@ impl Completa {
                         })),
                 )
             })
+    }
+
+    /// No se pudo reproducir: el aviso y un botón para volver a intentarlo
+    /// (un video de la red puede fallar una vez y abrir a la siguiente).
+    fn fallo_del_video(&self, caja: Div, cx: &mut Context<Self>) -> AnyElement {
+        let tema = self.tema;
+        let reintentar = div()
+            .id("video-reintentar")
+            .h(px(28.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(tema.borde)
+            .text_color(tema.texto)
+            .cursor_pointer()
+            .hover(|b| b.bg(tema.seleccion))
+            .child(Icon::new(Icono::RefreshCw).size(px(14.)))
+            .child("Reintentar")
+            .on_click(cx.listener(|c, _, _, cx| {
+                c.previa.video.borrow_mut().reintentar();
+                cx.notify();
+            }));
+        caja.flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(10.))
+            .p(px(16.))
+            .text_size(px(12.))
+            .text_color(tema.tenue)
+            .child("No se pudo reproducir este archivo.")
+            .child(reintentar)
+            .into_any_element()
     }
 
     /// La barra se toca para saltar a ese momento.
@@ -542,6 +593,55 @@ fn con_color(texto: &gpui_kit::SharedString, tramos: &[Tramo]) -> StyledText {
         (t.rango.clone(), estilo)
     });
     StyledText::new(texto.clone()).with_highlights(estilos)
+}
+
+/// La portada del audio o, si no trae, un disco de música.
+fn portada(c: &crate::vista_previa::Cancion, tema: Tema) -> AnyElement {
+    let caja = div().size_full().p(px(16.)).flex().items_center().justify_center();
+    match &c.portada {
+        Some(imagen) => caja
+            .child(img(ImageSource::Render(imagen.clone())).id("portada").size_full().object_fit(ObjectFit::Contain))
+            .into_any_element(),
+        None => caja
+            .child(
+                div()
+                    .size(px(160.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(tema.borde)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(tema.tenue)
+                    .child(Icon::new(Icono::Music).size(px(56.))),
+            )
+            .into_any_element(),
+    }
+}
+
+/// Título, artista, álbum, año, género y la calidad, con lo que traiga.
+fn etiquetas(c: &crate::vista_previa::Cancion, tema: Tema) -> Div {
+    let linea = |texto: &gpui_kit::SharedString, tamano: f32| {
+        (!texto.is_empty()).then(|| div().text_size(px(tamano)).text_color(tema.tenue).truncate().child(texto.clone()))
+    };
+    div()
+        .w_full()
+        .px(px(12.))
+        .pb(px(8.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .text_color(tema.texto)
+                .truncate()
+                .child(c.titulo.clone()),
+        )
+        .children(linea(&c.quien, 12.))
+        .children(linea(&c.extra, 12.))
+        .children(linea(&c.calidad, 11.))
 }
 
 fn aviso(caja: Div, texto: &'static str, tema: Tema) -> AnyElement {

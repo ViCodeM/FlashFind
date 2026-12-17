@@ -126,6 +126,8 @@ Filename: "{sys}\certutil.exe"; Parameters: "-f -addstore TrustedPeople ""{app}\
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\menu\menu.ps1"" registrar"; StatusMsg: "Agregando FlashFind al clic derecho…"; Flags: runhidden waituntilterminated runasoriginaluser; Tasks: menu; Check: EsWindows11
 ; Como el usuario, no como administrador.
 Filename: "{app}\flashfind-ventana.exe"; Description: "Abrir FlashFind ahora"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; Al actualizarse solo (sin ventanas, /REABRIR=1), FlashFind se vuelve a abrir.
+Filename: "{app}\flashfind-ventana.exe"; Flags: nowait runasoriginaluser; Check: PidioReabrir
 
 [UninstallRun]
 ; Primero se le pide a la barra que se cierre (guarda su lugar), luego se
@@ -194,6 +196,12 @@ begin
       AgregarAlPath
     else
       QuitarDelPath;
+end;
+
+{ La actualización automática lo pide: volver a abrir FlashFind al terminar. }
+function PidioReabrir: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:REABRIR|0}') = '1');
 end;
 
 { El menú corto del clic derecho existe desde Windows 11 (compilación 22000). }

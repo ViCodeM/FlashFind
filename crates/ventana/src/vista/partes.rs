@@ -75,6 +75,9 @@ pub fn aviso_de(busqueda: &Busqueda, problema: Option<&String>, tema: Tema) -> O
     match busqueda.resultado() {
         Resultado::Invalida(motivo) => Some((format!("Consulta no válida: {motivo}"), tema.error)),
         Resultado::Fallo(motivo) => Some((motivo.clone(), tema.sin_servicio)),
+        Resultado::Filas { filas, .. } if filas.is_empty() && busqueda.avance().is_some_and(|a| !a.terminado) => {
+            Some(("Buscando dentro de los archivos…".to_string(), tema.tenue))
+        }
         Resultado::Filas { filas, .. } if filas.is_empty() => {
             Some((format!("Sin resultados para «{}»", busqueda.texto().trim()), tema.tenue))
         }
@@ -92,14 +95,28 @@ pub fn conexion(estado: &Estado, tema: Tema) -> Div {
     div().flex().items_center().gap(px(6.)).child(div().size(px(8.)).rounded_full().bg(color)).child(texto)
 }
 
-/// «2.473 resultados · 11 ms», o vacío si aún no hay.
+/// «2.473 resultados · 11 ms», o vacío si aún no hay. Con `texto:`, cómo
+/// va: «Buscando dentro: 1.200 de 8.000 archivos · 14 con el texto».
 pub fn cuenta(busqueda: &Busqueda) -> String {
-    match busqueda.resultado() {
-        Resultado::Filas { total, microsegundos, .. } => {
-            let palabra = if *total == 1 { "resultado" } else { "resultados" };
-            format!("{} {palabra} · {}", formato::miles(*total), formato::tiempo(*microsegundos))
+    let Resultado::Filas { total, microsegundos, .. } = busqueda.resultado() else { return String::new() };
+    let palabra = if *total == 1 { "resultado" } else { "resultados" };
+    match busqueda.avance() {
+        Some(a) if !a.terminado => format!(
+            "Buscando dentro: {} de {} archivos · {} con el texto",
+            formato::miles(a.revisados),
+            formato::miles(a.candidatos),
+            formato::miles(*total)
+        ),
+        Some(a) => {
+            let revisados = if a.recortado { "solo los primeros " } else { "" };
+            format!(
+                "{} {palabra} · {revisados}{} archivos revisados · {}",
+                formato::miles(*total),
+                formato::miles(a.candidatos),
+                formato::tiempo(*microsegundos)
+            )
         }
-        _ => String::new(),
+        None => format!("{} {palabra} · {}", formato::miles(*total), formato::tiempo(*microsegundos)),
     }
 }
 

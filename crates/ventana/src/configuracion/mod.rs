@@ -190,6 +190,10 @@ impl Configuracion {
         self.ajustar(|e| e.apagar_al_abrir = !e.apagar_al_abrir, cx);
     }
 
+    fn alternar_mostrar_todo(&mut self, cx: &mut Context<Self>) {
+        self.ajustar(|e| e.mostrar_todo = !e.mostrar_todo, cx);
+    }
+
     fn borrar_historial(&mut self, cx: &mut Context<Self>) {
         self.compartido.update(cx, |c, cx| c.olvidar_todo(cx));
     }

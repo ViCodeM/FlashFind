@@ -57,6 +57,8 @@ Desarrollado por **Ing. Víctor Maldonado**.
 
 Se instala en `C:\Program Files\FlashFind`. Para quitarlo: *Configuración → Aplicaciones → FlashFind → Desinstalar*; se van también el servicio, el índice y el clic derecho.
 
+**Se actualiza solo** (desde la 0.4.0): al abrir y cada 12 horas pregunta por versiones nuevas aquí, en GitHub. La baja, comprueba que su huella SHA-256 sea la publicada y la instala sin ventanas; Windows pide permiso una vez y FlashFind se vuelve a abrir. En *Configuración → General → Actualizaciones* se elige **Instalar solas**, **Solo avisar** o **No buscar**, y **Buscar ahora**.
+
 > **Windows dice «Windows protegió su PC»?** El instalador no está firmado con un certificado comercial. Pulsa *Más información → Ejecutar de todas formas*.
 
 ## Cómo se usa
@@ -75,6 +77,8 @@ Se instala en `C:\Program Files\FlashFind`. Para quitarlo: *Configuración → A
 
 Los dos atajos globales se cambian en **Configuración → Atajos**.
 
+Con la caja vacía, la ventana completa muestra tus búsquedas recientes. Si prefieres ver **todos los archivos** y filtrarlos al escribir, como en Everything, prende *Configuración → Búsqueda → Mostrar todos los archivos al abrir*.
+
 ## Cómo escribir una búsqueda
 
 Escribe parte del nombre y listo. Para afinar, combina:
@@ -85,13 +89,14 @@ Escribe parte del nombre y listo. Para afinar, combina:
 | `jpg \| png` | Uno **u** otro |
 | `!temp` | Que **no** tengan «temp» |
 | `"mis fotos"` | La frase exacta |
-| `ext:pdf` · `ext:jpg;png` | Por extensión |
-| `tamaño:>100mb` · `tamaño:1mb..10mb` · `tamaño:vacío` | Por tamaño (`b`, `kb`, `mb`, `gb`, `tb`) |
-| `fecha:hoy` · `fecha:semana` · `fecha:2024-05` · `fecha:>2023` | Por fecha de cambio (`hoy`, `ayer`, `semana`, `mes`, `año` o `AAAA-MM-DD`) |
-| `dentro:"C:\Proyectos"` | Solo en esa carpeta y sus subcarpetas |
-| `ruta:dev\src` | En cualquier parte de la ruta |
-| `carpeta:` · `archivo:` | Solo carpetas o solo archivos |
-| `regex:"^IMG_\d+\.jpg$"` | Con una expresión regular |
+| `ext:pdf` · `ext:jpg;png` | Por extensión (corto: `ex:`) |
+| `tamaño:>100mb` · `tamaño:1mb..10mb` · `tamaño:vacío` | Por tamaño: `b`, `kb`, `mb`, `gb`, `tb` (corto: `tm:`) |
+| `fecha:hoy` · `fecha:semana` · `fecha:2024-05` · `fecha:>2023` | Por fecha de cambio: `hoy`, `ayer`, `semana`, `mes`, `año` o `AAAA-MM-DD` (corto: `fc:`) |
+| `dentro:"C:\Proyectos"` | Solo en esa carpeta y sus subcarpetas (corto: `dt:`) |
+| `ruta:dev\src` | En cualquier parte de la ruta (corto: `rt:`) |
+| `carpeta:` · `archivo:` | Solo carpetas o solo archivos (corto: `cp:` · `ar:`) |
+| `texto:factura` · `texto:"pago de enero"` | El texto **dentro** de los archivos: texto, código, Office y PDF (corto: `tx:`) |
+| `regex:"^IMG_\d+\.jpg$"` | Con una expresión regular (corto: `rx:`) |
 
 Los botones **Aa** (mayúsculas) y **ab** (palabra completa) y el panel de **Filtros** hacen lo mismo sin escribir.
 
@@ -100,6 +105,7 @@ Los botones **Aa** (mayúsculas) y **ab** (palabra completa) y el panel de **Fil
 En la ventana completa, el panel de la derecha muestra el archivo elegido:
 
 - **Videos** que se reproducen dentro del panel, con su sonido: MP4, MKV, AVI, MOV, WMV, WebM, MPG/MPEG, TS/M2TS, 3GP, FLV, RMVB, VOB, HEVC, AV1, VP9 y casi cualquier otro, de cualquier tamaño (se van leyendo al reproducir). Reproducir y pausa, barra para saltar, tiempo, repetir, sonido, volumen (se recuerda para el siguiente video) y pantalla completa (sigue desde donde iba, con los controles de mpv; Esc vuelve al panel). Los reproduce [mpv](https://mpv.io), que va dentro del instalador y trae ffmpeg; si falta, FlashFind usa el motor de video de Windows, que abre menos formatos.
+- **Audios** (MP3, FLAC, M4A, WAV, OGG, Opus, WMA y más) con su **portada**, título, artista, álbum, año, género, pista y calidad, y los mismos controles.
 - **GIF animados** con todos sus cuadros.
 - **Imágenes** dibujadas directo.
 - **Código** con colores de sintaxis para 591 lenguajes, en tema claro u oscuro según la app.
@@ -107,7 +113,7 @@ En la ventana completa, el panel de la derecha muestra el archivo elegido:
 - **PDF, Word, Excel, PowerPoint** y cualquier formato con visor de Windows.
 - **Detalles** plegables (tipo, tamaño, fecha, ubicación) y botones de acción abajo, como en el Explorador.
 
-El panel se abre y se cierra (`Alt+P`), cambia de ancho arrastrando su borde y recuerda cómo lo dejaste. Cerrado no gasta memoria. Todo se configura en **Configuración → Vista previa**: qué tipos mostrar, si el video arranca solo o se repite, si Markdown va con formato y el tamaño máximo de archivo (10 MB, 50 MB, 200 MB, 1 GB, sin límite o el que escribas en MB).
+El panel se abre y se cierra (`Alt+P`), cambia de ancho arrastrando su borde y recuerda cómo lo dejaste. Cerrado no gasta memoria. Todo se configura en **Configuración → Vista previa**: qué tipos mostrar, si los videos y los audios arrancan solos (cada uno por su lado) o se repiten, si Markdown va con formato y el tamaño máximo de archivo (10 MB, 50 MB, 200 MB, 1 GB, sin límite o el que escribas en MB).
 
 ## Clic derecho del Explorador
 

@@ -36,6 +36,8 @@ pub struct AjustesPrevia {
     pub videos: bool,
     /// El video empieza a sonar al elegirlo.
     pub video_solo: bool,
+    /// El audio empieza a sonar al elegirlo.
+    pub audio_solo: bool,
     /// Al terminar, el video vuelve a empezar.
     pub video_repetir: bool,
     /// De 0 a 100.
@@ -56,6 +58,7 @@ impl Default for AjustesPrevia {
             markdown: true,
             videos: true,
             video_solo: true,
+            audio_solo: true,
             video_repetir: false,
             video_volumen: 100,
             tope_mb: 50,
@@ -81,7 +84,7 @@ impl AjustesPrevia {
 
     pub fn a_texto(&self) -> String {
         format!(
-            "previa_abierta={}\nprevia_ancho={}\nprevia_detalles={}\nprevia_imagenes={}\nprevia_texto={}\nprevia_documentos={}\nprevia_markdown={}\nprevia_videos={}\nprevia_video_solo={}\nprevia_video_repetir={}\nprevia_video_volumen={}\nprevia_tope_mb={}\n",
+            "previa_abierta={}\nprevia_ancho={}\nprevia_detalles={}\nprevia_imagenes={}\nprevia_texto={}\nprevia_documentos={}\nprevia_markdown={}\nprevia_videos={}\nprevia_video_solo={}\nprevia_audio_solo={}\nprevia_video_repetir={}\nprevia_video_volumen={}\nprevia_tope_mb={}\n",
             si_no(self.abierta),
             self.ancho,
             si_no(self.detalles),
@@ -91,6 +94,7 @@ impl AjustesPrevia {
             si_no(self.markdown),
             si_no(self.videos),
             si_no(self.video_solo),
+            si_no(self.audio_solo),
             si_no(self.video_repetir),
             self.video_volumen,
             self.tope_mb,
@@ -122,6 +126,7 @@ impl AjustesPrevia {
             "previa_markdown" => &mut self.markdown,
             "previa_videos" => &mut self.videos,
             "previa_video_solo" => &mut self.video_solo,
+            "previa_audio_solo" => &mut self.audio_solo,
             "previa_video_repetir" => &mut self.video_repetir,
             _ => return false,
         };
@@ -154,6 +159,7 @@ mod pruebas {
             markdown: false,
             videos: false,
             video_solo: false,
+            audio_solo: false,
             video_repetir: true,
             video_volumen: 35,
             tope_mb: 750,

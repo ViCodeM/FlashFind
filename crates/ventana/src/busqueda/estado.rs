@@ -6,6 +6,7 @@
 use chrono::Local;
 use flashfind_protocolo::{Direccion, Fila, Orden, Pregunta, Respuesta};
 
+use super::dentro::Avance;
 use super::filtros::Filtros;
 
 /// Filas que muestra la barra si el usuario no la agrandó.
@@ -61,6 +62,11 @@ pub struct Busqueda {
     ultimo: u64,
     resultado: Option<Resultado>,
     seleccion: usize,
+    /// Con `texto:`: cómo va la búsqueda dentro de los archivos.
+    avance: Option<Avance>,
+    /// Sin nada escrito se muestran todos los archivos (la ventana completa,
+    /// si así se eligió), ordenados por nombre.
+    todo_si_vacio: bool,
 }
 
 impl Default for Busqueda {
@@ -77,6 +83,8 @@ impl Default for Busqueda {
             ultimo: 0,
             resultado: None,
             seleccion: 0,
+            avance: None,
+            todo_si_vacio: false,
         }
     }
 }
@@ -189,6 +197,20 @@ impl Busqueda {
             .join(" ")
     }
 
+    /// Sin nada escrito: todos los archivos (`true`) o nada. Si cambió y no
+    /// hay nada escrito, se pregunta de nuevo.
+    pub fn mostrar_todo(&mut self, todo: bool) -> Option<Pedido> {
+        if todo == self.todo_si_vacio {
+            return None;
+        }
+        self.todo_si_vacio = todo;
+        if !self.consulta().is_empty() {
+            return None;
+        }
+        self.seleccion = 0;
+        self.pedir()
+    }
+
     /// Lo más parecido arriba otra vez, sin buscar (la barra, al abrirse vacía).
     pub fn por_relevancia(&mut self) {
         (self.orden, self.direccion) = (Orden::Relevancia, Direccion::Ascendente);
@@ -226,9 +248,28 @@ impl Busqueda {
         self.pedir_con(cuantas)
     }
 
+    /// Con `texto:`: cómo va la búsqueda dentro de los archivos.
+    pub fn avance(&self) -> Option<Avance> {
+        self.avance
+    }
+
+    /// Guarda una respuesta y cómo va la búsqueda dentro de los archivos.
+    pub fn recibir_con_avance(
+        &mut self,
+        numero: u64,
+        respuesta: Result<Respuesta, String>,
+        avance: Option<Avance>,
+    ) -> bool {
+        let guardada = self.recibir(numero, respuesta);
+        if guardada {
+            self.avance = avance;
+        }
+        guardada
+    }
+
     /// Guarda una respuesta. `false` si era de un pedido viejo y se descartó.
     pub fn recibir(&mut self, numero: u64, respuesta: Result<Respuesta, String>) -> bool {
-        if numero != self.ultimo || self.consulta().is_empty() {
+        if numero != self.ultimo || (self.consulta().is_empty() && !self.todo_si_vacio) {
             return false;
         }
         let mas = std::mem::take(&mut self.pidiendo_mas);
@@ -280,8 +321,9 @@ impl Busqueda {
     /// Una búsqueda nueva desde la primera fila: lo que se esperaba antes ya no cuenta.
     fn pedir_con(&mut self, cuantas: u32) -> Option<Pedido> {
         self.ultimo += 1;
+        self.avance = None;
         self.pidiendo_mas = false;
-        if self.consulta().is_empty() {
+        if self.consulta().is_empty() && !self.todo_si_vacio {
             self.resultado = None;
             return None;
         }
@@ -290,11 +332,14 @@ impl Busqueda {
 
     fn pregunta(&self, desde: u32, cuantos: u32) -> Pregunta {
         let ahora = Local::now();
+        let texto = self.consulta();
+        // Sin texto no hay nada «más parecido»: todo, por nombre.
+        let orden = if texto.is_empty() && self.orden == Orden::Relevancia { Orden::Nombre } else { self.orden };
         Pregunta {
-            texto: self.consulta(),
+            texto,
             distinguir_mayusculas: self.distinguir_mayusculas,
             palabra_completa: self.palabra_completa,
-            orden: self.orden,
+            orden,
             direccion: self.direccion,
             desde,
             cuantos,

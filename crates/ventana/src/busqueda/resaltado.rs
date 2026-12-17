@@ -9,7 +9,9 @@ pub fn palabras(consulta: &str) -> Vec<String> {
     // La hora no importa para saber qué palabras hay.
     let contexto = ContextoTiempo { ahora: 0, desfase_seg: 0 };
     let mut salida = Vec::new();
-    if let Ok(leida) = leer_consulta(consulta, contexto)
+    // Lo de `texto:` está dentro del archivo, no en el nombre.
+    let consulta = flashfind_dominio::separar_texto(consulta).resto;
+    if let Ok(leida) = leer_consulta(&consulta, contexto)
         && let Some(expresion) = &leida.expresion
     {
         juntar(expresion, &mut salida);

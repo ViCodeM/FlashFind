@@ -2,6 +2,7 @@
 //! y lo que la barra y la ventana completa hacen igual al buscar.
 
 pub mod buscador;
+pub mod dentro;
 pub mod estado;
 pub mod filtros;
 pub mod resaltado;

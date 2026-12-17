@@ -1,5 +1,6 @@
 //! Lo que se ve. Solo dibuja: la lógica vive en `barra` y `busqueda`.
 
+pub mod avisos;
 mod bordes;
 pub mod dialogo;
 mod dibujo;
