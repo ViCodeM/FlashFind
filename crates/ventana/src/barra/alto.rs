@@ -58,7 +58,7 @@ impl Barra {
         } else if self.operaciones.dialogo.is_some() {
             alto = alto.max(medidas::ALTO_CABEZA + dialogo::ALTO_DIALOGO);
         } else if let Some(abierto) = &self.operaciones.menu {
-            alto = alto.max(f32::from(abierto.donde.y) + menu::ALTO_MENU + 12.);
+            alto = alto.max(f32::from(abierto.donde.y) + menu::alto(abierto) + 12.);
         }
         let ahora = window.bounds().size;
         let igual =

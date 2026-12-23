@@ -23,7 +23,7 @@ pub fn poner(prender: bool) -> Result<(), String> {
     escribir(ARRANQUE, VALOR, &format!("\"{}\" {}", exe.display(), crate::orden::ESCONDIDO))
 }
 
-fn leer(clave: &str, valor: &str) -> Option<String> {
+pub(crate) fn leer(clave: &str, valor: &str) -> Option<String> {
     let (clave, valor) = (ancho(clave), ancho(valor));
     let mut bytes: u32 = 0;
     // Primero se pregunta el tamaño (sin búfer) y después se lee.

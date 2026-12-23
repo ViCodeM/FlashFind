@@ -43,6 +43,7 @@ Desarrollado por **Ing. Víctor Maldonado**.
 | 👁️ **Vista previa** | Videos que se reproducen ahí mismo, GIF animados, imágenes, código con colores para 591 lenguajes, Markdown con formato, PDF, Word, Excel y todo lo que Windows sabe mostrar. |
 | 🎨 **Iconos de cada lenguaje** | Los mismos iconos de VS Code (Material Icon Theme) para Python, JavaScript, Rust, Java, Kotlin, PHP, COBOL, Vue, Flutter, PowerShell… |
 | 🖱️ **Clic derecho** | «Buscar aquí con FlashFind» en carpetas y, en un archivo: su carpeta, el mismo nombre, el mismo tipo o sus duplicados. En Windows 11 sale en el menú corto. |
+| 📤 **Enviar con FlashDrop** | Si tienes FlashDrop instalado, cualquier resultado se manda a tu laptop o tu celular desde su menú o con `Ctrl+Shift+E`. |
 | 🔒 **Ligero y local** | Nada sale de tu equipo. Una sola copia del índice en memoria y las rutas se arman al vuelo. |
 
 ## Instalar
@@ -73,6 +74,7 @@ Se instala en `C:\Program Files\FlashFind`. Para quitarlo: *Configuración → A
 | `Ctrl+C` | Copia el archivo (para pegarlo con `Ctrl+V` en otra carpeta) |
 | `F2` | Cambia el nombre |
 | `Supr` | Lo manda a la papelera |
+| `Ctrl+Shift+E` | Lo envía a otro equipo con FlashDrop (si está instalado) |
 | `Alt+P` | Muestra u oculta la vista previa |
 
 Los dos atajos globales se cambian en **Configuración → Atajos**.

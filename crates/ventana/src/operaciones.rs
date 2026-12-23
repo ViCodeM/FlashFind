@@ -1,6 +1,8 @@
 //! Lo que se hace con un resultado, igual en la barra y en la ventana
 //! completa: el menú de los tres puntos (o clic derecho), sus atajos, los
 //! diálogos de renombrar y de papelera, y el aviso corto de lo que se hizo.
+//! Si FlashDrop está instalado, el menú trae «Enviar con FlashDrop ›», que
+//! cambia a la lista de equipos (también con Ctrl+Shift+E).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -9,6 +11,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::{App, AppContext, ClipboardItem, Context, Entity, KeyDownEvent, Keystroke, Pixels, Point, Window};
 
 use crate::sistema::acciones;
+use crate::sistema::flashdrop::{self, FlashDrop};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Accion {
@@ -32,11 +35,68 @@ pub const MENU: [(Accion, &str, &str); 6] = [
     (Accion::Papelera, "Enviar a la papelera", "Supr"),
 ];
 
-/// El menú abierto: de qué fila, dónde se dibuja y cuál opción está marcada.
+/// Un renglón del menú.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opcion {
+    Accion(Accion),
+    /// «Enviar con FlashDrop ›»: cambia a la lista de equipos.
+    AEquipos,
+    /// «‹ Enviar con FlashDrop»: vuelve a las acciones.
+    Volver,
+    /// Mandar al destino con ese número de la lista de FlashDrop.
+    Enviar(usize),
+}
+
+/// Lo que se ve del menú: las acciones o los equipos de FlashDrop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nivel {
+    Acciones,
+    Equipos,
+}
+
+const A_EQUIPOS: (&str, &str) = ("Enviar con FlashDrop ›", "Ctrl+Shift+E");
+
+/// El menú abierto: de qué fila, dónde se dibuja, cuál opción está marcada y,
+/// si FlashDrop está instalado, a quién se puede mandar.
 pub struct Menu {
     pub fila: usize,
     pub donde: Point<Pixels>,
     pub marcada: usize,
+    pub nivel: Nivel,
+    pub flashdrop: Option<FlashDrop>,
+}
+
+impl Menu {
+    /// Los renglones que se ven ahora: qué hacen, cómo se dicen y su atajo.
+    pub fn opciones(&self) -> Vec<(Opcion, String, &'static str)> {
+        match (self.nivel, &self.flashdrop) {
+            (Nivel::Equipos, Some(fd)) => {
+                let mut lista = vec![(Opcion::Volver, "‹ Enviar con FlashDrop".to_owned(), "")];
+                lista.extend(fd.destinos.iter().enumerate().map(|(i, d)| (Opcion::Enviar(i), d.nombre.clone(), "")));
+                lista
+            }
+            _ => {
+                let mut lista: Vec<_> =
+                    MENU.iter().map(|&(accion, texto, atajo)| (Opcion::Accion(accion), texto.to_owned(), atajo)).collect();
+                if self.flashdrop.is_some() {
+                    // Antes de la papelera, que va sola al final.
+                    lista.insert(MENU.len() - 1, (Opcion::AEquipos, A_EQUIPOS.0.to_owned(), A_EQUIPOS.1));
+                }
+                lista
+            }
+        }
+    }
+
+    /// La raya va antes de la papelera y, en los equipos, después de «Volver».
+    pub fn raya_antes(opcion: Opcion) -> bool {
+        matches!(opcion, Opcion::Accion(Accion::Papelera) | Opcion::Enviar(0))
+    }
+
+    fn cambiar_a(&mut self, nivel: Nivel) {
+        let volviendo = nivel == Nivel::Acciones && self.nivel == Nivel::Equipos;
+        self.nivel = nivel;
+        self.marcada = if volviendo { MENU.len() - 1 } else if nivel == Nivel::Equipos { 1 } else { 0 };
+    }
 }
 
 pub enum Dialogo {
@@ -183,7 +243,52 @@ pub trait ConOperaciones: 'static + Sized {
 
     fn abrir_menu(&mut self, fila: usize, donde: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.ruta_de_fila(Some(fila));
-        self.operaciones().menu = Some(Menu { fila, donde, marcada: 0 });
+        let flashdrop = flashdrop::leer();
+        self.operaciones().menu = Some(Menu { fila, donde, marcada: 0, nivel: Nivel::Acciones, flashdrop });
+        self.al_cambiar(window, cx);
+        cx.notify();
+    }
+
+    /// Un renglón del menú, con clic o Enter.
+    fn elegir(&mut self, opcion: Opcion, window: &mut Window, cx: &mut Context<Self>) {
+        match opcion {
+            Opcion::Accion(accion) => return self.ejecutar(accion, window, cx),
+            Opcion::Enviar(destino) => return self.enviar_con_flashdrop(destino, window, cx),
+            Opcion::AEquipos => self.cambiar_nivel(Nivel::Equipos),
+            Opcion::Volver => self.cambiar_nivel(Nivel::Acciones),
+        }
+        self.al_cambiar(window, cx);
+        cx.notify();
+    }
+
+    fn cambiar_nivel(&mut self, nivel: Nivel) {
+        if let Some(menu) = self.operaciones().menu.as_mut().filter(|m| m.flashdrop.is_some()) {
+            menu.cambiar_a(nivel);
+        }
+    }
+
+    /// Le pasa la ruta de la fila a FlashDrop; él avisa cómo le fue.
+    fn enviar_con_flashdrop(&mut self, destino: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.operaciones().menu.take() else { return };
+        let (Some(fd), Some(ruta)) = (menu.flashdrop, self.ruta_de_fila(Some(menu.fila))) else { return };
+        let Some(elegido) = fd.destinos.get(destino) else { return };
+        let desenlace = match fd.enviar(elegido, &ruta) {
+            Ok(()) => Desenlace::Aviso(format!("Enviando «{}» a {} con FlashDrop", nombre_de(&ruta), elegido.nombre)),
+            Err(error) => Desenlace::Error(error),
+        };
+        self.despues(desenlace, window, cx);
+    }
+
+    /// Ctrl+Shift+E: la lista de equipos de FlashDrop para la fila elegida.
+    fn equipos_desde_el_teclado(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_desde_el_teclado(window, cx);
+        let sin_flashdrop = self.operaciones().menu.as_ref().is_some_and(|m| m.flashdrop.is_none());
+        if sin_flashdrop {
+            self.operaciones().menu = None;
+            let aviso = "Para enviar a otro equipo instala FlashDrop y vincula otro equipo".to_owned();
+            return self.despues(Desenlace::Aviso(aviso), window, cx);
+        }
+        self.cambiar_nivel(Nivel::Equipos);
         self.al_cambiar(window, cx);
         cx.notify();
     }
@@ -262,6 +367,10 @@ pub trait ConOperaciones: 'static + Sized {
             self.menu_desde_el_teclado(window, cx);
             return true;
         }
+        if golpe.key == "e" && golpe.modifiers.control && golpe.modifiers.shift {
+            self.equipos_desde_el_teclado(window, cx);
+            return true;
+        }
         let Some(accion) = accion_de_tecla(golpe, self.entrada().read(cx)) else { return false };
         if self.ruta_de_fila(None).is_none() {
             return false;
@@ -271,14 +380,20 @@ pub trait ConOperaciones: 'static + Sized {
     }
 
     /// Flechas, Enter y cualquier otra tecla (cierra) con el menú abierto.
+    /// Derecha entra a los equipos de FlashDrop e izquierda vuelve.
     fn tecla_del_menu(&mut self, tecla: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.operaciones().menu.as_mut() else { return };
+        let opciones = menu.opciones();
+        let marcada = opciones.get(menu.marcada).map(|o| o.0);
         match tecla {
             "up" => menu.marcada = menu.marcada.saturating_sub(1),
-            "down" => menu.marcada = (menu.marcada + 1).min(MENU.len() - 1),
+            "down" => menu.marcada = (menu.marcada + 1).min(opciones.len().saturating_sub(1)),
+            "right" if marcada == Some(Opcion::AEquipos) => self.elegir(Opcion::AEquipos, window, cx),
+            "left" if menu.nivel == Nivel::Equipos => self.elegir(Opcion::Volver, window, cx),
             "enter" => {
-                let accion = MENU[menu.marcada].0;
-                self.ejecutar(accion, window, cx);
+                if let Some(opcion) = marcada {
+                    self.elegir(opcion, window, cx);
+                }
             }
             _ => self.cancelar(window, cx),
         }

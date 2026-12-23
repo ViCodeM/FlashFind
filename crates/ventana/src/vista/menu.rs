@@ -9,12 +9,15 @@ use gpui_kit::{
 };
 
 use super::tema::Tema;
-use crate::operaciones::{Accion, ConOperaciones, MENU, Menu};
+use crate::operaciones::{Accion, ConOperaciones, Menu, Opcion};
 
 pub const ANCHO_MENU: f32 = 300.;
 const ALTO_OPCION: f32 = 36.;
-/// Lo que mide abierto (seis opciones, la raya y los márgenes).
-pub const ALTO_MENU: f32 = ALTO_OPCION * 6. + 9. + 8.;
+
+/// Lo que mide abierto: sus renglones, la raya y los márgenes.
+pub fn alto(menu: &Menu) -> f32 {
+    ALTO_OPCION * menu.opciones().len() as f32 + 9. + 8.
+}
 
 /// Los tres puntos al final de una fila.
 pub fn boton<V: ConOperaciones>(fila: usize, tema: Tema, cx: &mut Context<V>) -> Stateful<Div> {
@@ -39,13 +42,15 @@ pub fn boton<V: ConOperaciones>(fila: usize, tema: Tema, cx: &mut Context<V>) ->
 
 /// El menú abierto, encima de todo y dentro de la ventana.
 pub fn dibujar<V: ConOperaciones>(menu: &Menu, tema: Tema, cx: &mut Context<V>) -> impl IntoElement {
-    let opciones = MENU.iter().enumerate().map(|(i, (accion, texto, atajo))| {
-        let peligro = *accion == Accion::Papelera;
-        opcion(i, *accion, texto, atajo, i == menu.marcada, peligro, tema, cx)
-    });
-    let mut lista: Vec<gpui_kit::AnyElement> = opciones.collect();
-    // La papelera va aparte, debajo de una raya.
-    lista.insert(MENU.len() - 1, div().h(px(1.)).my(px(4.)).bg(tema.borde).into_any_element());
+    let mut lista: Vec<gpui_kit::AnyElement> = Vec::new();
+    for (i, (que, texto, atajo)) in menu.opciones().into_iter().enumerate() {
+        // La papelera va aparte, debajo de una raya; los equipos, debajo de «Volver».
+        if Menu::raya_antes(que) {
+            lista.push(div().h(px(1.)).my(px(4.)).bg(tema.borde).into_any_element());
+        }
+        let peligro = que == Opcion::Accion(Accion::Papelera);
+        lista.push(opcion(i, que, texto, atajo, i == menu.marcada, peligro, tema, cx));
+    }
     deferred(
         anchored().position(menu.donde).snap_to_window_with_margin(px(8.)).child(
             div()
@@ -67,8 +72,8 @@ pub fn dibujar<V: ConOperaciones>(menu: &Menu, tema: Tema, cx: &mut Context<V>) 
 #[allow(clippy::too_many_arguments)]
 fn opcion<V: ConOperaciones>(
     i: usize,
-    accion: Accion,
-    texto: &'static str,
+    que: Opcion,
+    texto: String,
     atajo: &'static str,
     marcada: bool,
     peligro: bool,
@@ -88,7 +93,7 @@ fn opcion<V: ConOperaciones>(
         .when(marcada, |o| o.bg(tema.seleccion))
         .hover(|o| o.bg(tema.seleccion))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |v, _, window, cx| v.ejecutar(accion, window, cx)))
+        .on_click(cx.listener(move |v, _, window, cx| v.elegir(que, window, cx)))
         .child(texto)
         .child(div().text_size(px(12.)).text_color(tema.tenue).child(atajo))
         .into_any_element()

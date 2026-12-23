@@ -7,6 +7,7 @@ pub mod atajo;
 pub mod bandeja;
 pub mod encargo;
 pub mod fallos;
+pub mod flashdrop;
 pub mod iconos;
 pub mod inicio;
 pub mod miniatura;
