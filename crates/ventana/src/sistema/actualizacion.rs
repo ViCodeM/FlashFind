@@ -13,7 +13,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 /// Dónde se publican las versiones.
-const ULTIMA: &str = "https://api.github.com/repos/VicCodeM/FlashFind/releases/latest";
+const ULTIMA: &str = "https://api.github.com/repos/ViCodeM/FlashFind/releases/latest";
 
 /// Cada cuánto se vuelve a preguntar.
 pub const CADA: Duration = Duration::from_secs(12 * 60 * 60);
@@ -196,7 +196,7 @@ mod pruebas {
             "assets": [{
                 "name": nombre,
                 "digest": digest,
-                "browser_download_url": format!("https://github.com/VicCodeM/FlashFind/releases/download/{tag}/{nombre}"),
+                "browser_download_url": format!("https://github.com/ViCodeM/FlashFind/releases/download/{tag}/{nombre}"),
             }]
         })
     }

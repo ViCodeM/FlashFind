@@ -1962,7 +1962,7 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "flashfind-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-dentro"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "pdf-extract",
  "tempfile",
@@ -1987,14 +1987,14 @@ dependencies = [
 
 [[package]]
 name = "flashfind-dominio"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "flashfind-fuente-ntfs"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "flashfind-dominio",
  "rayon",
@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-fuente-recorrido"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "flashfind-dominio",
  "notify 8.2.2",
@@ -2014,7 +2014,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-indexador"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "flashfind-dominio",
  "flashfind-motor",
@@ -2024,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-menu"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -2032,7 +2032,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-motor"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "flashfind-dominio",
  "memchr",
@@ -2043,7 +2043,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-plataforma"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "flashfind-dominio",
  "flashfind-fuente-ntfs",
@@ -2056,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-protocolo"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "postcard",
  "serde",
@@ -2066,14 +2066,14 @@ dependencies = [
 
 [[package]]
 name = "flashfind-recursos"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "winresource",
 ]
 
 [[package]]
 name = "flashfind-servicio"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "flashfind-dominio",
@@ -2088,7 +2088,7 @@ dependencies = [
 
 [[package]]
 name = "flashfind-ventana"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "flashfind-dentro",

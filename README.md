@@ -9,7 +9,7 @@
 Una barra flotante que aparece con un atajo, una ventana completa con vista previa
 y el clic derecho del Explorador para buscar sin salir de donde estás.
 
-[![Descargar](https://img.shields.io/github/v/release/VicCodeM/FlashFind?label=Descargar&style=for-the-badge&color=2563eb)](https://github.com/VicCodeM/FlashFind/releases/latest)
+[![Descargar](https://img.shields.io/github/v/release/ViCodeM/FlashFind?label=Descargar&style=for-the-badge&color=2563eb)](https://github.com/ViCodeM/FlashFind/releases/latest)
 ![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows)
 ![Rust](https://img.shields.io/badge/Rust-2024-b7410e?style=for-the-badge&logo=rust)
 
@@ -48,7 +48,7 @@ Desarrollado por **Ing. Víctor Maldonado**.
 
 ## Instalar
 
-1. Descarga **`FlashFind-<versión>-instalar.exe`** de la [última versión](https://github.com/VicCodeM/FlashFind/releases/latest).
+1. Descarga **`FlashFind-<versión>-instalar.exe`** de la [última versión](https://github.com/ViCodeM/FlashFind/releases/latest).
 2. Ábrelo y acepta el permiso de administrador (el servicio que indexa lo necesita para leer la MFT).
 3. Elige las opciones:
    - **Iniciar FlashFind con Windows**: queda junto al reloj, sin ventana.
